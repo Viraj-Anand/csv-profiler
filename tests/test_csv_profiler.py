@@ -1,0 +1,33 @@
+import sys
+from pathlib import Path
+
+import pandas as pd
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+import csv_profiler as p
+
+SAMPLE = Path(__file__).resolve().parent.parent / "sample_data" / "customers.csv"
+
+
+def test_missing_values_only_lists_columns_with_gaps():
+    df = pd.DataFrame({"a": [1, None, 3], "b": ["x", "y", "z"]})
+    assert p.missing_values(df).to_dict() == {"a": 1}
+
+
+def test_duplicates_ignore_the_id_column():
+    df = pd.DataFrame({"id": [1, 2, 3], "v": ["a", "a", "b"]})
+    assert p.duplicate_rows(df) == 1
+    assert p.duplicate_rows(pd.DataFrame({"v": ["a", "b"]})) == 0
+
+
+def test_outliers_flag_extreme_values_only():
+    df = pd.DataFrame({"x": [10, 11, 12, 11, 10, 500], "name": list("abcdef")})
+    assert p.outliers(df) == {"x": 1}
+    assert p.outliers(pd.DataFrame({"x": [1, 2, 3, 4]})) == {}
+
+
+def test_sample_file_has_the_planted_problems():
+    df = p.load(SAMPLE)
+    assert p.missing_values(df).to_dict() == {"age": 1, "city": 1, "monthly_spend": 2}
+    assert p.duplicate_rows(df) == 2
+    assert p.outliers(df) == {"age": 1, "monthly_spend": 2}
