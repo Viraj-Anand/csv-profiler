@@ -45,4 +45,4 @@ python -m pytest
 
 ## Limits
 
-Outliers are checked per column with a simple rule, so a skewed column can show false positives. Only numeric columns are checked, and the whole file is loaded into memory.
+A missing or empty file, or no argument, prints a one-line error instead of a traceback. Outliers are checked per column with a simple rule, so a skewed column can show false positives. Only numeric columns are checked, and the whole file is loaded into memory.
