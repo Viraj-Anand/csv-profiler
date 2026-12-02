@@ -31,3 +31,13 @@ def test_sample_file_has_the_planted_problems():
     assert p.missing_values(df).to_dict() == {"age": 1, "city": 1, "monthly_spend": 2}
     assert p.duplicate_rows(df) == 2
     assert p.outliers(df) == {"age": 1, "monthly_spend": 2}
+
+
+def test_cli_exits_with_a_message_on_bad_input(tmp_path):
+    import subprocess
+
+    empty = tmp_path / "empty.csv"
+    empty.write_text("")
+    for args in ([], [str(tmp_path / "nope.csv")], [str(empty)]):
+        r = subprocess.run([sys.executable, str(SAMPLE.parent.parent / "csv_profiler.py"), *args], capture_output=True, text=True)
+        assert r.returncode != 0 and r.stderr and "Traceback" not in r.stderr

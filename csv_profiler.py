@@ -47,4 +47,10 @@ def report(df):
 if __name__ == "__main__":
     import sys
 
-    print(report(load(sys.argv[1])))
+    if len(sys.argv) != 2:
+        sys.exit("usage: python csv_profiler.py <file.csv>")
+    try:
+        df = load(sys.argv[1])
+    except (OSError, pd.errors.EmptyDataError) as e:
+        sys.exit(f"cannot read {sys.argv[1]}: {e}")
+    print(report(df))
