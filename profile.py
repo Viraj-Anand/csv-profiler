@@ -20,3 +20,15 @@ def missing_values(df):
 def duplicate_rows(df):
     """Rows that repeat an earlier row exactly (ignoring the id column if there is one)."""
     return int(df.drop(columns="id", errors="ignore").duplicated().sum())
+
+
+def outliers(df):
+    """Per numeric column, how many values lie more than 1.5 x IQR outside the quartiles."""
+    found = {}
+    for col in df.select_dtypes("number"):
+        q1, q3 = df[col].quantile([0.25, 0.75])
+        spread = 1.5 * (q3 - q1)
+        n = int(((df[col] < q1 - spread) | (df[col] > q3 + spread)).sum())
+        if n:
+            found[col] = n
+    return found
