@@ -15,3 +15,8 @@ def missing_values(df):
     """Number of empty cells per column, only for columns that have any."""
     counts = df.isna().sum()
     return counts[counts > 0]
+
+
+def duplicate_rows(df):
+    """Rows that repeat an earlier row exactly (ignoring the id column if there is one)."""
+    return int(df.drop(columns="id", errors="ignore").duplicated().sum())
