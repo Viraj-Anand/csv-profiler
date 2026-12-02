@@ -1,0 +1,16 @@
+id,name,age,city,monthly_spend
+1,Asha,34,Pune,420.5
+2,Ravi,29,Mumbai,380.0
+3,Meera,41,Pune,510.25
+4,Karan,,Delhi,300.0
+5,Isha,27,Pune,
+6,Rohit,38,Mumbai,450.0
+7,Neha,31,Delhi,395.5
+8,Dev,45,Pune,610.0
+9,Tara,36,Mumbai,5200.0
+10,Sam,29,Delhi,365.0
+11,Anil,150,Pune,410.0
+12,Zoya,33,Mumbai,
+13,Ravi,29,Mumbai,380.0
+14,Kiran,40,,470.0
+15,Neha,31,Delhi,395.5
