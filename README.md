@@ -2,6 +2,47 @@
 
 A small script that looks at a CSV file and tells you about its problems: missing values, duplicate rows and outliers. Plain pandas, no other dependencies.
 
-**Status:** work in progress.
+## Use
 
-`sample_data/customers.csv` is a made-up file with problems planted on purpose, so there is something to find.
+```
+pip install -r requirements.txt
+python csv_profiler.py sample_data/customers.csv
+```
+
+`sample_data/customers.csv` is a made-up file with problems planted on purpose. Output:
+
+```
+15 rows, 5 columns
+id                 int64
+name              object
+age              float64
+city              object
+monthly_spend    float64
+
+Missing values:
+  age: 1
+  city: 1
+  monthly_spend: 2
+
+Duplicate rows: 2
+
+Outliers (1.5 x IQR):
+  age: 1
+  monthly_spend: 2
+```
+
+## How it works
+
+- **Missing values:** empty cells per column.
+- **Duplicates:** rows that repeat an earlier row exactly. An `id` column is ignored, since ids are unique by design.
+- **Outliers:** in each numeric column, values more than 1.5 x IQR below the first quartile or above the third.
+
+## Tests
+
+```
+python -m pytest
+```
+
+## Limits
+
+Outliers are checked per column with a simple rule, so a skewed column can show false positives. Only numeric columns are checked, and the whole file is loaded into memory.
