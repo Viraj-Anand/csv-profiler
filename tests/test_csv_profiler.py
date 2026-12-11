@@ -41,3 +41,10 @@ def test_cli_exits_with_a_message_on_bad_input(tmp_path):
     for args in ([], [str(tmp_path / "nope.csv")], [str(empty)]):
         r = subprocess.run([sys.executable, str(SAMPLE.parent.parent / "csv_profiler.py"), *args], capture_output=True, text=True)
         assert r.returncode != 0 and r.stderr and "Traceback" not in r.stderr
+
+
+def test_report_covers_every_section_for_the_sample_file():
+    text = p.report(p.load(SAMPLE))
+    for part in ("rows,", "Missing values:", "Duplicate rows: 2", "Outliers (1.5 x IQR):"):
+        assert part in text
+    assert "none" not in text.split("Duplicate rows")[0].split("Missing values:")[1]
