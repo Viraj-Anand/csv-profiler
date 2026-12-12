@@ -48,3 +48,11 @@ def test_report_covers_every_section_for_the_sample_file():
     for part in ("rows,", "Missing values:", "Duplicate rows: 2", "Outliers (1.5 x IQR):"):
         assert part in text
     assert "none" not in text.split("Duplicate rows")[0].split("Missing values:")[1]
+
+
+def test_load_reads_semicolon_files_with_sep(tmp_path):
+    f = tmp_path / "semi.csv"
+    f.write_text("a;b\n1;x\n2;y\n")
+    df = p.load(f, sep=";")
+    assert list(df.columns) == ["a", "b"]
+    assert len(df) == 2

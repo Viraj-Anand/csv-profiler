@@ -2,8 +2,8 @@
 import pandas as pd
 
 
-def load(path):
-    return pd.read_csv(path)
+def load(path, sep=","):
+    return pd.read_csv(path, sep=sep)
 
 
 def overview(df):
@@ -47,10 +47,14 @@ def report(df):
 if __name__ == "__main__":
     import sys
 
-    if len(sys.argv) != 2:
-        sys.exit("usage: python csv_profiler.py <file.csv>")
+    args = sys.argv[1:]
+    sep = ","
+    if len(args) == 3 and args[1] == "--sep":
+        sep = args[2]
+    elif len(args) != 1:
+        sys.exit("usage: python csv_profiler.py <file.csv> [--sep ';']")
     try:
-        df = load(sys.argv[1])
+        df = load(args[0], sep)
     except (OSError, pd.errors.EmptyDataError) as e:
-        sys.exit(f"cannot read {sys.argv[1]}: {e}")
+        sys.exit(f"cannot read {args[0]}: {e}")
     print(report(df))

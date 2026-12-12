@@ -9,6 +9,8 @@ pip install -r requirements.txt
 python csv_profiler.py sample_data/customers.csv
 ```
 
+For a file split by semicolons or tabs, add `--sep ';'` (or `--sep $'\t'`) after the file name.
+
 `sample_data/customers.csv` is a made-up file with problems planted on purpose. Output:
 
 ```
