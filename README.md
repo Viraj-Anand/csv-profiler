@@ -39,6 +39,7 @@ Outliers (1.5 x IQR):
 
 - **Missing values:** empty cells per column.
 - **Duplicates:** rows that repeat an earlier row exactly. An `id` column is ignored, since ids are unique by design.
+- **Constant columns:** columns with a single value (or only blanks), which carry no information.
 - **Outliers:** in each numeric column, values more than 1.5 x IQR below the first quartile or above the third.
 
 ## Tests

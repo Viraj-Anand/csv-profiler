@@ -38,7 +38,11 @@ def test_cli_exits_with_a_message_on_bad_input(tmp_path):
 
     empty = tmp_path / "empty.csv"
     empty.write_text("")
-    for args in ([], [str(tmp_path / "nope.csv")], [str(empty)]):
+    ragged = tmp_path / "ragged.csv"
+    ragged.write_text("a,b\n1,2\n3,4,5\n")
+    binary = tmp_path / "binary.csv"
+    binary.write_bytes(b"\xff\xfe\x00\x81bad")
+    for args in ([], [str(tmp_path / "nope.csv")], [str(empty)], [str(ragged)], [str(binary)]):
         r = subprocess.run([sys.executable, str(SAMPLE.parent.parent / "csv_profiler.py"), *args], capture_output=True, text=True)
         assert r.returncode != 0 and r.stderr and "Traceback" not in r.stderr
 
@@ -56,3 +60,9 @@ def test_load_reads_semicolon_files_with_sep(tmp_path):
     df = p.load(f, sep=";")
     assert list(df.columns) == ["a", "b"]
     assert len(df) == 2
+
+
+def test_constant_columns_flags_single_value_columns():
+    df = pd.DataFrame({"a": [1, 2], "same": ["x", "x"], "blank": [None, None]})
+    assert p.constant_columns(df) == ["same", "blank"]
+    assert p.constant_columns(p.load(SAMPLE)) == []
