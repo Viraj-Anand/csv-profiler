@@ -1,5 +1,7 @@
 # csv-profiler
 
+[![tests](https://github.com/Viraj-Anand/csv-profiler/actions/workflows/tests.yml/badge.svg)](https://github.com/Viraj-Anand/csv-profiler/actions/workflows/tests.yml)
+
 A small script that looks at a CSV file and tells you about its problems: missing values, duplicate rows and outliers. Plain pandas, no other dependencies.
 
 ## Use
