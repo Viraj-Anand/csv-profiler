@@ -83,3 +83,9 @@ def test_constant_columns_flags_single_value_columns():
     df = pd.DataFrame({"a": [1, 2], "same": ["x", "x"], "blank": [None, None]})
     assert p.constant_columns(df) == ["same", "blank"]
     assert p.constant_columns(p.load(SAMPLE)) == []
+
+
+def test_report_and_profile_handle_integer_column_names():
+    df = pd.DataFrame([[1, 7, "a"], [2, 7, "b"]])  # labels 0, 1, 2; column 1 is constant
+    assert "Constant columns: 1" in p.report(df)
+    assert p.profile(df)["constant_columns"] == ["1"]

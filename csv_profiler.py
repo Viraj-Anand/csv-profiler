@@ -44,7 +44,7 @@ def report(df):
     lines = [overview(df), "", "Missing values:"]
     miss = missing_values(df)
     lines += [f"  {col}: {n}" for col, n in miss.items()] or ["  none"]
-    lines += ["", f"Duplicate rows: {duplicate_rows(df)}", "", f"Constant columns: {', '.join(constant_columns(df)) or 'none'}",
+    lines += ["", f"Duplicate rows: {duplicate_rows(df)}", "", f"Constant columns: {', '.join(map(str, constant_columns(df))) or 'none'}",
               "", "Outliers (1.5 x IQR):"]
     out = outliers(df)
     lines += [f"  {col}: {n}" for col, n in out.items()] or ["  none"]
