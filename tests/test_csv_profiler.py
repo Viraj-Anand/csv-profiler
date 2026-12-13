@@ -89,3 +89,15 @@ def test_report_and_profile_handle_integer_column_names():
     df = pd.DataFrame([[1, 7, "a"], [2, 7, "b"]])  # labels 0, 1, 2; column 1 is constant
     assert "Constant columns: 1" in p.report(df)
     assert p.profile(df)["constant_columns"] == ["1"]
+
+
+def test_encoding_option_reads_latin1_and_rejects_unknown_names(tmp_path):
+    import subprocess
+    f = tmp_path / "l1.csv"
+    f.write_bytes("name,n\ncaf\u00e9,1\n".encode("latin-1"))
+    assert p.load(f, encoding="latin-1")["name"][0] == "caf\u00e9"
+    script = str(SAMPLE.parent.parent / "csv_profiler.py")
+    ok = subprocess.run([sys.executable, script, str(f), "--encoding", "latin-1"], capture_output=True, text=True)
+    assert ok.returncode == 0
+    bad = subprocess.run([sys.executable, script, str(f), "--encoding", "nope"], capture_output=True, text=True)
+    assert bad.returncode == 1 and "cannot read" in bad.stderr and "Traceback" not in bad.stderr

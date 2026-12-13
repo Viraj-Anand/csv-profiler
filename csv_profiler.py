@@ -2,8 +2,8 @@
 import pandas as pd
 
 
-def load(path, sep=","):
-    return pd.read_csv(path, sep=sep)
+def load(path, sep=",", encoding="utf-8"):
+    return pd.read_csv(path, sep=sep, encoding=encoding)
 
 
 def overview(df):
@@ -73,11 +73,12 @@ if __name__ == "__main__":
     ap = argparse.ArgumentParser(description="Profile a CSV file: missing values, duplicates, outliers.")
     ap.add_argument("file")
     ap.add_argument("--sep", default=",", help="column separator, e.g. ';' or $'\\t'")
+    ap.add_argument("--encoding", default="utf-8", help="file encoding, e.g. latin-1 or cp1252")
     ap.add_argument("--json", action="store_true", help="output JSON instead of text report")
     args = ap.parse_args()
     try:
-        df = load(args.file, args.sep)
-    except (OSError, ValueError) as e:  # ValueError covers empty, malformed and non-UTF-8 files
+        df = load(args.file, args.sep, args.encoding)
+    except (OSError, ValueError, LookupError) as e:  # ValueError: empty/malformed/wrong encoding; LookupError: unknown encoding name
         sys.exit(f"cannot read {args.file}: {e}")
     if args.json:
         print(json.dumps(profile(df), indent=2))

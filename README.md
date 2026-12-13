@@ -11,7 +11,7 @@ pip install -r requirements.txt
 python csv_profiler.py sample_data/customers.csv
 ```
 
-For a file split by semicolons or tabs, add `--sep ';'` (or `--sep $'\t'`), before or after the file name. Add `--json` to get the same findings as JSON for scripts.
+For a file split by semicolons or tabs, add `--sep ';'` (or `--sep $'\t'`), before or after the file name. Add `--encoding latin-1` (or `cp1252`, etc.) for files that are not UTF-8. Add `--json` to get the same findings as JSON for scripts.
 
 `sample_data/customers.csv` is a made-up file with problems planted on purpose. Output:
 
