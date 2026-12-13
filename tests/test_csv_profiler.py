@@ -20,6 +20,12 @@ def test_duplicates_ignore_the_id_column():
     assert p.duplicate_rows(pd.DataFrame({"v": ["a", "b"]})) == 0
 
 
+def test_duplicate_rows_ignores_id_whatever_its_case():
+    assert p.duplicate_rows(pd.DataFrame({" ID ": [1, 2], "v": ["a", "a"]})) == 1
+    assert p.duplicate_rows(pd.DataFrame({0: [1, 1], 1: ["a", "a"]})) == 1  # int column names
+    assert p.duplicate_rows(pd.DataFrame({"idea": [1, 2], "v": ["a", "a"]})) == 0  # not an id
+
+
 def test_outliers_flag_extreme_values_only():
     df = pd.DataFrame({"x": [10, 11, 12, 11, 10, 500], "name": list("abcdef")})
     assert p.outliers(df) == {"x": 1}

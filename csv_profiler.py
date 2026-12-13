@@ -18,8 +18,9 @@ def missing_values(df):
 
 
 def duplicate_rows(df):
-    """Rows that repeat an earlier row exactly (ignoring the id column if there is one)."""
-    return int(df.drop(columns="id", errors="ignore").duplicated().sum())
+    """Rows that repeat an earlier row exactly, ignoring id columns ("ID", " Id " count too)."""
+    ids = [c for c in df.columns if str(c).strip().lower() == "id"]
+    return int(df.drop(columns=ids).duplicated().sum())
 
 
 def constant_columns(df):
@@ -50,16 +51,35 @@ def report(df):
     return "\n".join(lines)
 
 
+def profile(df):
+    """The same findings as report(), as a dict of plain Python types (JSON-serialisable)."""
+    miss = missing_values(df)
+    return {
+        "rows": int(len(df)),
+        "columns": int(len(df.columns)),
+        "dtypes": {str(col): str(dt) for col, dt in df.dtypes.items()},
+        "missing": {str(col): int(n) for col, n in miss.items()},
+        "duplicate_rows": duplicate_rows(df),
+        "constant_columns": [str(col) for col in constant_columns(df)],
+        "outliers": {str(col): int(n) for col, n in outliers(df).items()},
+    }
+
+
 if __name__ == "__main__":
     import argparse
+    import json
     import sys
 
     ap = argparse.ArgumentParser(description="Profile a CSV file: missing values, duplicates, outliers.")
     ap.add_argument("file")
     ap.add_argument("--sep", default=",", help="column separator, e.g. ';' or $'\\t'")
+    ap.add_argument("--json", action="store_true", help="output JSON instead of text report")
     args = ap.parse_args()
     try:
         df = load(args.file, args.sep)
     except (OSError, ValueError) as e:  # ValueError covers empty, malformed and non-UTF-8 files
         sys.exit(f"cannot read {args.file}: {e}")
-    print(report(df))
+    if args.json:
+        print(json.dumps(profile(df), indent=2))
+    else:
+        print(report(df))
