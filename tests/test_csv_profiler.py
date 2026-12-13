@@ -62,6 +62,17 @@ def test_load_reads_semicolon_files_with_sep(tmp_path):
     assert len(df) == 2
 
 
+def test_cli_accepts_sep_before_or_after_the_file(tmp_path):
+    import subprocess
+
+    f = tmp_path / "semi.csv"
+    f.write_text("a;b\n1;x\n2;y\n")
+    for args in ([str(f), "--sep", ";"], ["--sep", ";", str(f)], ["--sep=;", str(f)]):
+        r = subprocess.run([sys.executable, str(SAMPLE.parent.parent / "csv_profiler.py"), *args], capture_output=True, text=True)
+        assert r.returncode == 0, r.stderr
+        assert r.stdout.startswith("2 rows, 2 columns")
+
+
 def test_constant_columns_flags_single_value_columns():
     df = pd.DataFrame({"a": [1, 2], "same": ["x", "x"], "blank": [None, None]})
     assert p.constant_columns(df) == ["same", "blank"]

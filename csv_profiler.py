@@ -51,16 +51,15 @@ def report(df):
 
 
 if __name__ == "__main__":
+    import argparse
     import sys
 
-    args = sys.argv[1:]
-    sep = ","
-    if len(args) == 3 and args[1] == "--sep":
-        sep = args[2]
-    elif len(args) != 1:
-        sys.exit("usage: python csv_profiler.py <file.csv> [--sep ';']")
+    ap = argparse.ArgumentParser(description="Profile a CSV file: missing values, duplicates, outliers.")
+    ap.add_argument("file")
+    ap.add_argument("--sep", default=",", help="column separator, e.g. ';' or $'\\t'")
+    args = ap.parse_args()
     try:
-        df = load(args[0], sep)
+        df = load(args.file, args.sep)
     except (OSError, ValueError) as e:  # ValueError covers empty, malformed and non-UTF-8 files
-        sys.exit(f"cannot read {args[0]}: {e}")
+        sys.exit(f"cannot read {args.file}: {e}")
     print(report(df))
