@@ -13,7 +13,7 @@ def overview(df):
 
 def missing_values(df):
     """Number of empty cells per column, only for columns that have any."""
-    counts = df.isna().sum()
+    counts = (df.isna() | df.astype(str).apply(lambda c: c.str.strip().eq(""))).sum()
     return counts[counts > 0]
 
 
@@ -92,7 +92,9 @@ if __name__ == "__main__":
     ap.add_argument("--json", action="store_true", help="output JSON instead of text report")
     ap.add_argument("--columns", help="comma-separated columns to profile")
     args = ap.parse_args()
-    cols = args.columns.split(",") if args.columns else None
+    cols = [c.strip() for c in args.columns.split(",")] if args.columns else None
+    if args.sep == "\t":  # a literal backslash-t typed in a shell means a tab
+        args.sep = "	"
     try:
         df = load(args.file, args.sep, args.encoding)
     except (OSError, ValueError, LookupError) as e:  # ValueError: empty/malformed/wrong encoding; LookupError: unknown encoding name

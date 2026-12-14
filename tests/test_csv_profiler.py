@@ -115,3 +115,17 @@ def test_columns_subset_and_unknown():
     assert p.profile(df, ["a"])["columns"] == 1
     with pytest.raises(SystemExit, match="unknown column"):
         p.profile(df, ["a", "zz"])
+
+
+def test_whitespace_only_cells_count_as_missing():
+    df = pd.DataFrame({"a": ["x", "  ", ""], "b": [1, 2, 3]})
+    assert p.missing_values(df).to_dict() == {"a": 2}
+
+
+def test_cli_accepts_backslash_t_separator_and_spaced_columns(tmp_path):
+    import subprocess
+    f = tmp_path / "d.tsv"
+    f.write_text("a\tb\tc\n1\t2\t3\n")
+    out = subprocess.run([sys.executable, p.__file__, str(f), "--sep", "\\t", "--columns", "a, b"],
+                         capture_output=True, text=True)
+    assert out.returncode == 0 and "1 rows, 2 columns" in out.stdout, out.stderr + out.stdout
