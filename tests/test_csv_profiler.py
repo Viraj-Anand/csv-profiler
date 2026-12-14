@@ -129,3 +129,13 @@ def test_cli_accepts_backslash_t_separator_and_spaced_columns(tmp_path):
     out = subprocess.run([sys.executable, p.__file__, str(f), "--sep", "\\t", "--columns", "a, b"],
                          capture_output=True, text=True)
     assert out.returncode == 0 and "1 rows, 2 columns" in out.stdout, out.stderr + out.stdout
+
+
+def test_cli_typed_backslash_t_is_tab_and_empty_column_names_ignored(tmp_path):
+    import subprocess
+    f = tmp_path / "t.tsv"
+    f.write_text("a\tb\n1\t2\n", encoding="utf-8")
+    r = subprocess.run([sys.executable, str(Path(p.__file__)), str(f), "--sep", "\\t", "--columns", "a,,b"],
+                       capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr
+    assert "unknown column" not in r.stderr

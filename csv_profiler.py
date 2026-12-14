@@ -92,9 +92,9 @@ if __name__ == "__main__":
     ap.add_argument("--json", action="store_true", help="output JSON instead of text report")
     ap.add_argument("--columns", help="comma-separated columns to profile")
     args = ap.parse_args()
-    cols = [c.strip() for c in args.columns.split(",")] if args.columns else None
-    if args.sep == "\t":  # a literal backslash-t typed in a shell means a tab
-        args.sep = "	"
+    cols = [c.strip() for c in args.columns.split(",") if c.strip()] or None if args.columns else None
+    if args.sep == "\\t":  # a typed backslash-t means a tab
+        args.sep = "\t"
     try:
         df = load(args.file, args.sep, args.encoding)
     except (OSError, ValueError, LookupError) as e:  # ValueError: empty/malformed/wrong encoding; LookupError: unknown encoding name
