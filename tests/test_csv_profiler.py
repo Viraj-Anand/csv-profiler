@@ -2,6 +2,7 @@ import sys
 from pathlib import Path
 
 import pandas as pd
+import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import csv_profiler as p
@@ -101,3 +102,16 @@ def test_encoding_option_reads_latin1_and_rejects_unknown_names(tmp_path):
     assert ok.returncode == 0
     bad = subprocess.run([sys.executable, script, str(f), "--encoding", "nope"], capture_output=True, text=True)
     assert bad.returncode == 1 and "cannot read" in bad.stderr and "Traceback" not in bad.stderr
+
+
+def test_outliers_skip_tiny_nan_and_constant_columns():
+    df = pd.DataFrame({"nan": [float("nan")] * 6, "few": [1, 2, 100, None, None, None], "flat": [5] * 6,
+                       "ok": [1, 2, 3, 4, 5, 1000]})
+    assert p.outliers(df) == {"ok": 1}
+
+
+def test_columns_subset_and_unknown():
+    df = pd.DataFrame({"a": [1, 2], "b": [3, 4]})
+    assert p.profile(df, ["a"])["columns"] == 1
+    with pytest.raises(SystemExit, match="unknown column"):
+        p.profile(df, ["a", "zz"])

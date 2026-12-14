@@ -32,7 +32,11 @@ def outliers(df):
     """Per numeric column, how many values lie more than 1.5 x IQR outside the quartiles."""
     found = {}
     for col in df.select_dtypes("number"):
+        if df[col].notna().sum() < 4:
+            continue
         q1, q3 = df[col].quantile([0.25, 0.75])
+        if not q3 > q1:
+            continue
         spread = 1.5 * (q3 - q1)
         n = int(((df[col] < q1 - spread) | (df[col] > q3 + spread)).sum())
         if n:
@@ -40,7 +44,17 @@ def outliers(df):
     return found
 
 
-def report(df):
+def _pick(df, columns):
+    if columns is None:
+        return df
+    bad = [c for c in columns if c not in df.columns]
+    if bad:
+        raise SystemExit(f"unknown column(s): {', '.join(bad)}")
+    return df[columns]
+
+
+def report(df, columns=None):
+    df = _pick(df, columns)
     lines = [overview(df), "", "Missing values:"]
     miss = missing_values(df)
     lines += [f"  {col}: {n}" for col, n in miss.items()] or ["  none"]
@@ -51,8 +65,9 @@ def report(df):
     return "\n".join(lines)
 
 
-def profile(df):
+def profile(df, columns=None):
     """The same findings as report(), as a dict of plain Python types (JSON-serialisable)."""
+    df = _pick(df, columns)
     miss = missing_values(df)
     return {
         "rows": int(len(df)),
@@ -75,12 +90,14 @@ if __name__ == "__main__":
     ap.add_argument("--sep", default=",", help="column separator, e.g. ';' or $'\\t'")
     ap.add_argument("--encoding", default="utf-8", help="file encoding, e.g. latin-1 or cp1252")
     ap.add_argument("--json", action="store_true", help="output JSON instead of text report")
+    ap.add_argument("--columns", help="comma-separated columns to profile")
     args = ap.parse_args()
+    cols = args.columns.split(",") if args.columns else None
     try:
         df = load(args.file, args.sep, args.encoding)
     except (OSError, ValueError, LookupError) as e:  # ValueError: empty/malformed/wrong encoding; LookupError: unknown encoding name
         sys.exit(f"cannot read {args.file}: {e}")
     if args.json:
-        print(json.dumps(profile(df), indent=2))
+        print(json.dumps(profile(df, cols), indent=2))
     else:
-        print(report(df))
+        print(report(df, cols))
