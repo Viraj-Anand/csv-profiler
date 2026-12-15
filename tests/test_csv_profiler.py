@@ -139,3 +139,7 @@ def test_cli_typed_backslash_t_is_tab_and_empty_column_names_ignored(tmp_path):
                        capture_output=True, text=True)
     assert r.returncode == 0, r.stderr
     assert "unknown column" not in r.stderr
+
+
+def test_constant_columns_empty_frame():
+    assert p.constant_columns(pd.DataFrame({"a": [], "b": []})) == []

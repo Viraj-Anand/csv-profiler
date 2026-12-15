@@ -25,7 +25,7 @@ def duplicate_rows(df):
 
 def constant_columns(df):
     """Columns holding a single value (or only blanks), which carry no information."""
-    return [col for col in df if df[col].nunique(dropna=False) <= 1]
+    return [col for col in df if len(df) and df[col].nunique(dropna=False) <= 1]
 
 
 def outliers(df):
