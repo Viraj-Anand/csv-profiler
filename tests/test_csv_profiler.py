@@ -143,3 +143,17 @@ def test_cli_typed_backslash_t_is_tab_and_empty_column_names_ignored(tmp_path):
 
 def test_constant_columns_empty_frame():
     assert p.constant_columns(pd.DataFrame({"a": [], "b": []})) == []
+
+
+def test_column_types_summarises_each_column():
+    df = pd.DataFrame({"n": [1, 2, None], "flag": [True, False, True],
+                       "day": pd.to_datetime(["2024-01-01", "2024-01-02", "2024-01-02"]),
+                       "t": ["a", " ", "a"]})
+    assert p.column_types(df) == {"n": ("number", 2), "flag": ("yes/no", 2), "day": ("date", 2), "t": ("text", 1)}
+
+
+def test_report_has_data_types_section_per_column():
+    text = p.report(pd.DataFrame({"n": [1, 2], "t": ["x", "y"]}))
+    section = text.split("Data types:")[1].split("Missing values:")[0]
+    assert "n: number, 2 distinct" in section and "t: text, 2 distinct" in section
+    assert "Data types:\n  n: number" in text

@@ -23,12 +23,21 @@ age              float64
 city              object
 monthly_spend    float64
 
+Data types:
+  id: number, 15 distinct
+  name: text, 13 distinct
+  age: number, 11 distinct
+  city: text, 3 distinct
+  monthly_spend: number, 11 distinct
+
 Missing values:
   age: 1
   city: 1
   monthly_spend: 2
 
 Duplicate rows: 2
+
+Constant columns: none
 
 Outliers (1.5 x IQR):
   age: 1
@@ -37,6 +46,7 @@ Outliers (1.5 x IQR):
 
 ## How it works
 
+- **Data types:** each column's kind (number, yes/no, date or text) and how many distinct non-blank values it holds.
 - **Missing values:** empty cells per column.
 - **Duplicates:** rows that repeat an earlier row exactly. An `id` column is ignored, since ids are unique by design.
 - **Constant columns:** columns with a single value (or only blanks), which carry no information.

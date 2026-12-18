@@ -36,7 +36,20 @@ def test_profile_exact():
         "duplicate_rows": 1,
         "constant_columns": ["c"],
         "outliers": {"a": 1},
+        "column_types": {
+            "a": {"kind": "number", "distinct": 5},
+            "b": {"kind": "text", "distinct": 4},
+            "c": {"kind": "text", "distinct": 1},
+        },
     }
+
+
+def test_profile_column_types_match_report_section():
+    df = make_df()
+    text = csv_profiler.report(df)
+    section = text.split("Data types:")[1].split("Missing values:")[0]
+    for col, info in csv_profiler.profile(df)["column_types"].items():
+        assert f"  {col}: {info['kind']}, {info['distinct']} distinct" in section
 
 
 def test_profile_is_json_serialisable_with_plain_types():

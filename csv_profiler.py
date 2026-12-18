@@ -44,6 +44,25 @@ def outliers(df):
     return found
 
 
+def column_types(df):
+    """Per column, a plain kind (number, yes/no, date or text) and how many distinct non-blank values it holds."""
+    out = {}
+    for col in df.columns:
+        s = df[col]
+        if pd.api.types.is_bool_dtype(s):
+            kind = "yes/no"
+        elif pd.api.types.is_numeric_dtype(s):
+            kind = "number"
+        elif pd.api.types.is_datetime64_any_dtype(s):
+            kind = "date"
+        else:
+            kind = "text"
+        vals = s.dropna()
+        vals = vals[vals.astype(str).str.strip() != ""]
+        out[col] = (kind, int(vals.nunique()))
+    return out
+
+
 def _pick(df, columns):
     if columns is None:
         return df
@@ -55,7 +74,9 @@ def _pick(df, columns):
 
 def report(df, columns=None):
     df = _pick(df, columns)
-    lines = [overview(df), "", "Missing values:"]
+    lines = [overview(df), "", "Data types:"]
+    lines += [f"  {col}: {kind}, {n} distinct" for col, (kind, n) in column_types(df).items()] or ["  none"]
+    lines += ["", "Missing values:"]
     miss = missing_values(df)
     lines += [f"  {col}: {n}" for col, n in miss.items()] or ["  none"]
     lines += ["", f"Duplicate rows: {duplicate_rows(df)}", "", f"Constant columns: {', '.join(map(str, constant_columns(df))) or 'none'}",
@@ -77,6 +98,7 @@ def profile(df, columns=None):
         "duplicate_rows": duplicate_rows(df),
         "constant_columns": [str(col) for col in constant_columns(df)],
         "outliers": {str(col): int(n) for col, n in outliers(df).items()},
+        "column_types": {str(col): {"kind": kind, "distinct": n} for col, (kind, n) in column_types(df).items()},
     }
 
 
@@ -92,7 +114,7 @@ if __name__ == "__main__":
     ap.add_argument("--json", action="store_true", help="output JSON instead of text report")
     ap.add_argument("--columns", help="comma-separated columns to profile")
     args = ap.parse_args()
-    cols = [c.strip() for c in args.columns.split(",") if c.strip()] or None if args.columns else None
+    cols = [c.strip() for c in (args.columns or "").split(",") if c.strip()] or None
     if args.sep == "\\t":  # a typed backslash-t means a tab
         args.sep = "\t"
     try:
