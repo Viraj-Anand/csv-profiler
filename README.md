@@ -37,6 +37,8 @@ Missing values:
 
 Duplicate rows: 2
 
+Duplicate column names: none
+
 Constant columns: none
 
 Outliers (1.5 x IQR):
@@ -49,6 +51,7 @@ Outliers (1.5 x IQR):
 - **Data types:** each column's kind (number, yes/no, date or text) and how many distinct non-blank values it holds.
 - **Missing values:** empty cells per column.
 - **Duplicates:** rows that repeat an earlier row exactly. An `id` column is ignored, since ids are unique by design.
+- **Duplicate column names:** header names that appear more than once in the file. pandas renames repeats on load (`a` becomes `a.1`), so the script reads the header again to find them.
 - **Constant columns:** columns with a single value (or only blanks), which carry no information.
 - **Outliers:** in each numeric column, values more than 1.5 x IQR below the first quartile or above the third.
 

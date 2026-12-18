@@ -141,6 +141,34 @@ def test_cli_typed_backslash_t_is_tab_and_empty_column_names_ignored(tmp_path):
     assert "unknown column" not in r.stderr
 
 
+def test_duplicate_column_names_are_read_from_the_header(tmp_path):
+    import json
+    import subprocess
+    f = tmp_path / "dup.csv"
+    f.write_text("a,b,a,,,a,\n1,2,3,4,5,6,7\n")  # a repeats three times; the blank header cells are not names
+    df = p.load(f)
+    assert p.duplicate_columns(df) == ["a"]  # read_csv renamed the repeats to a.1, a.2
+    assert "Duplicate column names: a\n" in p.report(df)
+    assert p.profile(df)["duplicate_columns"] == ["a"]
+    assert p.duplicate_columns(p.load(SAMPLE)) == []
+    r = subprocess.run([sys.executable, str(Path(p.__file__)), str(f), "--json"], capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr
+    assert json.loads(r.stdout)["duplicate_columns"] == ["a"]
+
+
+def test_duplicate_column_names_ignore_whitespace_only_headers(tmp_path):
+    f = tmp_path / "ws.csv"
+    f.write_text("a, ,a, \n1,2,3,4\n")  # the two space-only header cells are blank, not a repeated name
+    df = p.load(f)
+    assert p.duplicate_columns(df) == ["a"]
+
+
+def test_duplicate_column_names_none_for_the_sample_file():
+    text = p.report(p.load(SAMPLE))
+    assert "Duplicate column names: none\n" in text
+    assert p.profile(p.load(SAMPLE))["duplicate_columns"] == []
+
+
 def test_constant_columns_empty_frame():
     assert p.constant_columns(pd.DataFrame({"a": [], "b": []})) == []
 

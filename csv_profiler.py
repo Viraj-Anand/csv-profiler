@@ -1,9 +1,29 @@
 """Look at a CSV file and report missing values, duplicate rows and outliers."""
+from collections import Counter
+
 import pandas as pd
 
 
+def _header_names(path, sep, encoding):
+    """The header names as written in the file. read_csv renames repeats (a, a.1), so read the first row again."""
+    first = pd.read_csv(path, sep=sep, encoding=encoding, header=None, nrows=1, dtype=str, keep_default_na=False)
+    return [v for v in first.iloc[0].tolist() if v.strip() != ""]  # blank or whitespace-only header cells are not names
+
+
+def _repeated(names):
+    counts = Counter(names)
+    return [n for n in dict.fromkeys(names) if counts[n] > 1]
+
+
 def load(path, sep=",", encoding="utf-8"):
-    return pd.read_csv(path, sep=sep, encoding=encoding)
+    df = pd.read_csv(path, sep=sep, encoding=encoding)
+    df.attrs["duplicate_columns"] = _repeated(_header_names(path, sep, encoding))
+    return df
+
+
+def duplicate_columns(df):
+    """Header names that appear more than once in the file, in header order. Recorded by load()."""
+    return list(df.attrs.get("duplicate_columns", []))
 
 
 def overview(df):
@@ -79,6 +99,7 @@ def _head(items, top):
 
 
 def report(df, columns=None, top=None):
+    dups = duplicate_columns(df)  # a property of the file, so read before columns are picked
     df = _pick(df, columns)
     lines = [overview(df), "", "Data types:"]
     lines += [f"  {col}: {kind}, {n} distinct" for col, (kind, n) in _head(column_types(df).items(), top)] or ["  none"]
@@ -86,6 +107,7 @@ def report(df, columns=None, top=None):
     miss = missing_values(df)
     lines += [f"  {col}: {n}" for col, n in _head(miss.items(), top)] or ["  none"]
     lines += ["", f"Duplicate rows: {duplicate_rows(df)}", "",
+              f"Duplicate column names: {', '.join(map(str, _head(dups, top))) or 'none'}", "",
               f"Constant columns: {', '.join(map(str, _head(constant_columns(df), top))) or 'none'}",
               "", "Outliers (1.5 x IQR):"]
     out = outliers(df)
@@ -95,6 +117,7 @@ def report(df, columns=None, top=None):
 
 def profile(df, columns=None, top=None):
     """The same findings as report(), as a dict of plain Python types (JSON-serialisable)."""
+    dups = duplicate_columns(df)
     df = _pick(df, columns)
     miss = missing_values(df)
     return {
@@ -103,6 +126,7 @@ def profile(df, columns=None, top=None):
         "dtypes": {str(col): str(dt) for col, dt in _head(df.dtypes.items(), top)},
         "missing": {str(col): int(n) for col, n in _head(miss.items(), top)},
         "duplicate_rows": duplicate_rows(df),
+        "duplicate_columns": [str(col) for col in _head(dups, top)],
         "constant_columns": [str(col) for col in _head(constant_columns(df), top)],
         "outliers": {str(col): int(n) for col, n in _head(outliers(df).items(), top)},
         "column_types": {str(col): {"kind": kind, "distinct": n} for col, (kind, n) in _head(column_types(df).items(), top)},
