@@ -157,3 +157,48 @@ def test_report_has_data_types_section_per_column():
     section = text.split("Data types:")[1].split("Missing values:")[0]
     assert "n: number, 2 distinct" in section and "t: text, 2 distinct" in section
     assert "Data types:\n  n: number" in text
+
+
+def _section_lines(text, header):
+    """Indented lines under a report section header, up to the first unindented line."""
+    lines = text.split("\n")
+    body = lines[lines.index(header) + 1:]
+    out = []
+    for line in body:
+        if not line.startswith("  "):
+            break
+        out.append(line)
+    return out
+
+
+def test_report_and_profile_top_limits_each_section_only():
+    df = p.load(SAMPLE)  # 5 columns; 3 with gaps; 2 with outliers
+    text = p.report(df, top=1)
+    assert text.startswith("15 rows, 5 columns\n")
+    assert len(_section_lines(text, "Data types:")) == 1
+    assert len(_section_lines(text, "Missing values:")) == 1
+    assert len(_section_lines(text, "Outliers (1.5 x IQR):")) == 1
+    assert "Duplicate rows: 2" in text and "Constant columns: none" in text
+    d = p.profile(df, top=1)
+    assert d["rows"] == 15 and d["columns"] == 5
+    assert len(d["dtypes"]) == len(d["column_types"]) == 1
+    assert len(d["missing"]) == len(d["outliers"]) == 1
+    assert d["duplicate_rows"] == 2
+
+
+def test_top_none_leaves_output_unchanged():
+    df = p.load(SAMPLE)
+    assert p.report(df, top=None) == p.report(df)
+    assert p.profile(df, top=None) == p.profile(df)
+    assert len(_section_lines(p.report(df), "Data types:")) == 5
+    assert len(_section_lines(p.report(df), "Missing values:")) == 3
+
+
+def test_cli_top_limits_output_and_rejects_zero(tmp_path):
+    import subprocess
+    script = str(Path(p.__file__))
+    ok = subprocess.run([sys.executable, script, str(SAMPLE), "--top", "1"], capture_output=True, text=True)
+    assert ok.returncode == 0, ok.stderr
+    assert len(_section_lines(ok.stdout, "Data types:")) == 1
+    bad = subprocess.run([sys.executable, script, str(SAMPLE), "--top", "0"], capture_output=True, text=True)
+    assert bad.returncode == 2 and "must be at least 1" in bad.stderr and "Traceback" not in bad.stderr

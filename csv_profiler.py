@@ -72,33 +72,40 @@ def _pick(df, columns):
     return df[columns]
 
 
-def report(df, columns=None):
+def _head(items, top):
+    """First `top` items of a list, or all of them when top is None."""
+    items = list(items)
+    return items if top is None else items[:top]
+
+
+def report(df, columns=None, top=None):
     df = _pick(df, columns)
     lines = [overview(df), "", "Data types:"]
-    lines += [f"  {col}: {kind}, {n} distinct" for col, (kind, n) in column_types(df).items()] or ["  none"]
+    lines += [f"  {col}: {kind}, {n} distinct" for col, (kind, n) in _head(column_types(df).items(), top)] or ["  none"]
     lines += ["", "Missing values:"]
     miss = missing_values(df)
-    lines += [f"  {col}: {n}" for col, n in miss.items()] or ["  none"]
-    lines += ["", f"Duplicate rows: {duplicate_rows(df)}", "", f"Constant columns: {', '.join(map(str, constant_columns(df))) or 'none'}",
+    lines += [f"  {col}: {n}" for col, n in _head(miss.items(), top)] or ["  none"]
+    lines += ["", f"Duplicate rows: {duplicate_rows(df)}", "",
+              f"Constant columns: {', '.join(map(str, _head(constant_columns(df), top))) or 'none'}",
               "", "Outliers (1.5 x IQR):"]
     out = outliers(df)
-    lines += [f"  {col}: {n}" for col, n in out.items()] or ["  none"]
+    lines += [f"  {col}: {n}" for col, n in _head(out.items(), top)] or ["  none"]
     return "\n".join(lines)
 
 
-def profile(df, columns=None):
+def profile(df, columns=None, top=None):
     """The same findings as report(), as a dict of plain Python types (JSON-serialisable)."""
     df = _pick(df, columns)
     miss = missing_values(df)
     return {
         "rows": int(len(df)),
         "columns": int(len(df.columns)),
-        "dtypes": {str(col): str(dt) for col, dt in df.dtypes.items()},
-        "missing": {str(col): int(n) for col, n in miss.items()},
+        "dtypes": {str(col): str(dt) for col, dt in _head(df.dtypes.items(), top)},
+        "missing": {str(col): int(n) for col, n in _head(miss.items(), top)},
         "duplicate_rows": duplicate_rows(df),
-        "constant_columns": [str(col) for col in constant_columns(df)],
-        "outliers": {str(col): int(n) for col, n in outliers(df).items()},
-        "column_types": {str(col): {"kind": kind, "distinct": n} for col, (kind, n) in column_types(df).items()},
+        "constant_columns": [str(col) for col in _head(constant_columns(df), top)],
+        "outliers": {str(col): int(n) for col, n in _head(outliers(df).items(), top)},
+        "column_types": {str(col): {"kind": kind, "distinct": n} for col, (kind, n) in _head(column_types(df).items(), top)},
     }
 
 
@@ -107,12 +114,22 @@ if __name__ == "__main__":
     import json
     import sys
 
+    def _positive_int(s):
+        try:
+            n = int(s)
+        except ValueError:
+            raise argparse.ArgumentTypeError(f"must be a whole number, got {s!r}")
+        if n < 1:
+            raise argparse.ArgumentTypeError("must be at least 1")
+        return n
+
     ap = argparse.ArgumentParser(description="Profile a CSV file: missing values, duplicates, outliers.")
     ap.add_argument("file")
     ap.add_argument("--sep", default=",", help="column separator, e.g. ';' or $'\\t'")
     ap.add_argument("--encoding", default="utf-8", help="file encoding, e.g. latin-1 or cp1252")
     ap.add_argument("--json", action="store_true", help="output JSON instead of text report")
     ap.add_argument("--columns", help="comma-separated columns to profile")
+    ap.add_argument("--top", type=_positive_int, default=None, metavar="N", help="list at most N columns in each report section")
     args = ap.parse_args()
     cols = [c.strip() for c in (args.columns or "").split(",") if c.strip()] or None
     if args.sep == "\\t":  # a typed backslash-t means a tab
@@ -122,6 +139,6 @@ if __name__ == "__main__":
     except (OSError, ValueError, LookupError) as e:  # ValueError: empty/malformed/wrong encoding; LookupError: unknown encoding name
         sys.exit(f"cannot read {args.file}: {e}")
     if args.json:
-        print(json.dumps(profile(df, cols), indent=2))
+        print(json.dumps(profile(df, cols, args.top), indent=2))
     else:
-        print(report(df, cols))
+        print(report(df, cols, args.top))
