@@ -296,3 +296,26 @@ def test_header_only_csv_profiles_without_error(tmp_path):
     assert d["missing"] == {} and d["outliers"] == {} and d["constant_columns"] == []
     assert d["duplicate_rows"] == 0
     assert "0 rows, 2 columns" in p.report(df)
+
+
+def test_cli_text_report_survives_unencodable_column_names(tmp_path):
+    import os
+    import subprocess
+    f = tmp_path / "u.csv"
+    f.write_text("\u540d\u524d,n\nx,1\ny,2\n", encoding="utf-8")  # the CJK header cannot be encoded in ascii/cp1252
+    env = {**os.environ, "PYTHONIOENCODING": "ascii"}
+    r = subprocess.run([sys.executable, str(Path(p.__file__)), str(f)], capture_output=True, text=True, env=env)
+    assert r.returncode == 0, r.stderr
+    assert "Traceback" not in r.stderr
+    assert "2 rows, 2 columns" in r.stdout
+    assert "\\u540d\\u524d" in r.stdout  # escaped, not crashed
+
+
+def test_cli_rejects_empty_separator_without_traceback(tmp_path):
+    import subprocess
+    f = tmp_path / "d.csv"
+    f.write_text("a,b\n1,2\n")
+    r = subprocess.run([sys.executable, str(Path(p.__file__)), str(f), "--sep", ""], capture_output=True, text=True)
+    assert r.returncode == 2, r.stderr
+    assert "--sep must not be empty" in r.stderr
+    assert "Traceback" not in r.stderr

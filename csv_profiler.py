@@ -151,6 +151,7 @@ if __name__ == "__main__":
     import argparse
     import json
     import sys
+    sys.stdout.reconfigure(errors="backslashreplace")  # a header the console code page cannot encode must not crash the text report
 
     def _positive_int(s):
         try:
@@ -172,6 +173,8 @@ if __name__ == "__main__":
     wanted = [c for c in (args.columns or "").split(",") if c.strip()]
     if args.sep == "\\t":  # a typed backslash-t means a tab
         args.sep = "\t"
+    if args.sep == "":  # pandas rejects an empty separator with a confusing ValueError; say so up front
+        ap.error("--sep must not be empty")
     try:
         df = load(args.file, args.sep, args.encoding)
     except (OSError, ValueError, LookupError) as e:  # ValueError: empty/malformed/wrong encoding; LookupError: unknown encoding name
