@@ -48,7 +48,10 @@ def missing_values(df):
 def duplicate_rows(df):
     """Rows that repeat an earlier row exactly, ignoring id columns ("ID", " Id " count too)."""
     ids = [c for c in df.columns if str(c).strip().lower() == "id"]
-    return int(df.drop(columns=ids).duplicated().sum())
+    rest = df.drop(columns=ids)
+    if rest.columns.empty:  # pandas finds no duplicates in a frame with no columns; here every row is the same blank row
+        return max(len(df) - 1, 0)
+    return int(rest.duplicated().sum())
 
 
 def constant_columns(df):

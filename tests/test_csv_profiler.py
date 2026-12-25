@@ -21,6 +21,13 @@ def test_duplicates_ignore_the_id_column():
     assert p.duplicate_rows(pd.DataFrame({"v": ["a", "b"]})) == 0
 
 
+def test_duplicate_rows_when_the_only_column_is_an_id(tmp_path):
+    f = tmp_path / "ids.csv"
+    f.write_text("id\n1\n1\n2\n")  # ignoring the id, every row is the same empty row: rows 2 and 3 repeat row 1
+    assert p.duplicate_rows(p.load(f)) == 2
+    assert p.duplicate_rows(pd.DataFrame({"id": []})) == 0
+
+
 def test_duplicate_rows_ignores_id_whatever_its_case():
     assert p.duplicate_rows(pd.DataFrame({" ID ": [1, 2], "v": ["a", "a"]})) == 1
     assert p.duplicate_rows(pd.DataFrame({0: [1, 1], 1: ["a", "a"]})) == 1  # int column names
@@ -201,6 +208,20 @@ def test_duplicate_column_names_ignore_whitespace_only_headers(tmp_path):
     f.write_text("a, ,a, \n1,2,3,4\n")  # the two space-only header cells are blank, not a repeated name
     df = p.load(f)
     assert p.duplicate_columns(df) == ["a"]
+
+
+def test_duplicate_column_names_respect_columns_option(tmp_path):
+    import json
+    import subprocess
+    f = tmp_path / "dupcols.csv"
+    f.write_text("a,a,b\n1,2,3\n")
+    df = p.load(f)
+    assert p.profile(df, ["b"])["duplicate_columns"] == []  # a is repeated, but not selected
+    assert "Duplicate column names: none\n" in p.report(df, ["b"])
+    assert p.profile(df, ["a"])["duplicate_columns"] == ["a"]  # selected, so it is reported
+    r = subprocess.run([sys.executable, str(Path(p.__file__)), str(f), "--columns", "b", "--json"], capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr
+    assert json.loads(r.stdout)["duplicate_columns"] == []
 
 
 def test_duplicate_column_names_none_for_the_sample_file():
