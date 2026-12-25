@@ -69,6 +69,15 @@ def test_load_reads_semicolon_files_with_sep(tmp_path):
     assert len(df) == 2
 
 
+def test_multi_character_separator_is_literal_not_a_regex(tmp_path):
+    f = tmp_path / "pipes.csv"
+    f.write_text("a||b\n1||x\n2||y\n")  # pandas used to read "||" as a regex and split into garbage columns
+    df = p.load(f, sep="||")
+    assert list(df.columns) == ["a", "b"]
+    assert df["a"].tolist() == [1, 2]
+    assert p.duplicate_columns(df) == []
+
+
 def test_cli_accepts_sep_before_or_after_the_file(tmp_path):
     import subprocess
 
@@ -110,6 +119,11 @@ def test_encoding_option_reads_latin1_and_rejects_unknown_names(tmp_path):
     assert bad.returncode == 1 and "cannot read" in bad.stderr and "Traceback" not in bad.stderr
 
 
+def test_outliers_count_infinite_values_without_hiding_the_column():
+    df = pd.DataFrame({"x": [1, 2, 3, 4, float("inf")], "y": [1, 2, 3, 4, float("-inf")]})
+    assert p.outliers(df) == {"x": 1, "y": 1}  # used to report nothing, with a numpy warning
+
+
 def test_outliers_skip_tiny_nan_and_constant_columns():
     df = pd.DataFrame({"nan": [float("nan")] * 6, "few": [1, 2, 100, None, None, None], "flat": [5] * 6,
                        "ok": [1, 2, 3, 4, 5, 1000]})
@@ -145,6 +159,20 @@ def test_cli_typed_backslash_t_is_tab_and_empty_column_names_ignored(tmp_path):
                        capture_output=True, text=True)
     assert r.returncode == 0, r.stderr
     assert "unknown column" not in r.stderr
+
+
+def test_cli_columns_match_padded_header_names_exactly(tmp_path):
+    import json
+    import subprocess
+    f = tmp_path / "pad.csv"
+    f.write_text(" ID ,v\n1,a\n2,b\n")  # the header really has spaces around "ID"
+    script = str(Path(p.__file__))
+    r = subprocess.run([sys.executable, script, str(f), "--columns", " ID ", "--json"], capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr
+    assert list(json.loads(r.stdout)["dtypes"]) == [" ID "]
+    r = subprocess.run([sys.executable, script, str(f), "--columns", "v, v"], capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr  # spaces after a comma are still trimmed
+    assert "2 rows, 1 columns" in r.stdout  # a name asked for twice is one column, not a crash
 
 
 def test_duplicate_column_names_are_read_from_the_header(tmp_path):

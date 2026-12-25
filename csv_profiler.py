@@ -1,12 +1,20 @@
 """Look at a CSV file and report missing values, duplicate rows and outliers."""
+import re
 from collections import Counter
 
 import pandas as pd
 
 
+def _sep_args(sep):
+    """pandas reads a separator longer than one character as a regex ('||' would split on empty matches), so match it literally."""
+    if len(sep) > 1:
+        return {"sep": re.escape(sep), "engine": "python"}
+    return {"sep": sep}
+
+
 def _header_names(path, sep, encoding):
     """The header names as written in the file. read_csv renames repeats (a, a.1), so read the first row again."""
-    first = pd.read_csv(path, sep=sep, encoding=encoding, header=None, nrows=1, dtype=str, keep_default_na=False)
+    first = pd.read_csv(path, encoding=encoding, header=None, nrows=1, dtype=str, keep_default_na=False, **_sep_args(sep))
     return [v for v in first.iloc[0].tolist() if v.strip() != ""]  # blank or whitespace-only header cells are not names
 
 
@@ -16,7 +24,7 @@ def _repeated(names):
 
 
 def load(path, sep=",", encoding="utf-8"):
-    df = pd.read_csv(path, sep=sep, encoding=encoding)
+    df = pd.read_csv(path, encoding=encoding, **_sep_args(sep))
     df.attrs["duplicate_columns"] = _repeated(_header_names(path, sep, encoding))
     return df
 
@@ -51,16 +59,19 @@ def constant_columns(df):
 
 
 def outliers(df):
-    """Per numeric column, how many values lie more than 1.5 x IQR outside the quartiles."""
+    """Per numeric column, how many values lie more than 1.5 x IQR outside the quartiles. Infinite values always count."""
     found = {}
     for col in df.select_dtypes("number"):
-        if df[col].notna().sum() < 4:
+        s = df[col]
+        if s.notna().sum() < 4:
             continue
-        q1, q3 = df[col].quantile([0.25, 0.75])
-        if not q3 > q1:
-            continue
-        spread = 1.5 * (q3 - q1)
-        n = int(((df[col] < q1 - spread) | (df[col] > q3 + spread)).sum())
+        n = int(s.abs().eq(float("inf")).sum())  # inf would make the quartiles NaN, so take it out first
+        finite = s[s.abs() < float("inf")]  # NaN drops out here too
+        if not finite.empty:
+            q1, q3 = finite.quantile([0.25, 0.75])
+            if q3 > q1:
+                spread = 1.5 * (q3 - q1)
+                n += int(((finite < q1 - spread) | (finite > q3 + spread)).sum())
         if n:
             found[col] = n
     return found
@@ -91,7 +102,7 @@ def _pick(df, columns):
     bad = [c for c in columns if c not in df.columns]
     if bad:
         raise SystemExit(f"unknown column(s): {', '.join(bad)}")
-    return df[columns]
+    return df[list(dict.fromkeys(columns))]  # a name asked for twice is still one column
 
 
 def _head(items, top):
@@ -157,13 +168,15 @@ if __name__ == "__main__":
     ap.add_argument("--columns", help="comma-separated columns to profile")
     ap.add_argument("--top", type=_positive_int, default=None, metavar="N", help="list at most N columns in each report section")
     args = ap.parse_args()
-    cols = [c.strip() for c in (args.columns or "").split(",") if c.strip()] or None
+    wanted = [c for c in (args.columns or "").split(",") if c.strip()]
     if args.sep == "\\t":  # a typed backslash-t means a tab
         args.sep = "\t"
     try:
         df = load(args.file, args.sep, args.encoding)
     except (OSError, ValueError, LookupError) as e:  # ValueError: empty/malformed/wrong encoding; LookupError: unknown encoding name
         sys.exit(f"cannot read {args.file}: {e}")
+    # a name matches the header exactly ("  ID " stays as written), else with the spaces around it trimmed ("a, b")
+    cols = [c if c in df.columns else c.strip() for c in wanted] or None
     if args.json:
         print(json.dumps(profile(df, cols, args.top), indent=2))
     else:
