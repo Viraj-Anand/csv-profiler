@@ -66,11 +66,9 @@ def outliers(df):
     found = {}
     for col in df.select_dtypes("number"):
         s = df[col]
-        if s.notna().sum() < 4:
-            continue
-        n = int(s.abs().eq(float("inf")).sum())  # inf would make the quartiles NaN, so take it out first
-        finite = s[s.abs() < float("inf")]  # NaN drops out here too
-        if not finite.empty:
+        n = int(s.abs().eq(float("inf")).sum())  # inf always counts, even in a column too short for quartiles
+        finite = s[s.abs() < float("inf")]  # NaN drops out here too; inf would make the quartiles NaN
+        if s.notna().sum() >= 4 and not finite.empty:  # too few values make the quartiles meaningless
             q1, q3 = finite.quantile([0.25, 0.75])
             spread = 1.5 * (q3 - q1)  # zero when the middle half is one value, so any other value counts
             n += int(((finite < q1 - spread) | (finite > q3 + spread)).sum())

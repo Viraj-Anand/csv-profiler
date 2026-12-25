@@ -131,6 +131,12 @@ def test_outliers_count_infinite_values_without_hiding_the_column():
     assert p.outliers(df) == {"x": 1, "y": 1}  # used to report nothing, with a numpy warning
 
 
+def test_outliers_count_infinite_values_in_short_columns():
+    # too few values for quartiles, so only the infinite values can count; they were silently dropped before
+    df = pd.DataFrame({"x": [1, 2, float("inf")], "y": [float("inf"), float("nan"), float("nan")]})
+    assert p.outliers(df) == {"x": 1, "y": 1}
+
+
 def test_outliers_flag_values_when_the_middle_half_is_one_value():
     # Q1 == Q3 (IQR is 0), so 100 lies outside the quartiles and must still be reported
     df = pd.DataFrame({"x": [1, 1, 1, 1, 1, 1, 1, 1, 1, 100]})
