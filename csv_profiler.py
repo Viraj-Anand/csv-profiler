@@ -69,20 +69,23 @@ def outliers(df):
         finite = s[s.abs() < float("inf")]  # NaN drops out here too
         if not finite.empty:
             q1, q3 = finite.quantile([0.25, 0.75])
-            if q3 > q1:
-                spread = 1.5 * (q3 - q1)
-                n += int(((finite < q1 - spread) | (finite > q3 + spread)).sum())
+            spread = 1.5 * (q3 - q1)  # zero when the middle half is one value, so any other value counts
+            n += int(((finite < q1 - spread) | (finite > q3 + spread)).sum())
         if n:
             found[col] = n
     return found
 
 
 def column_types(df):
-    """Per column, a plain kind (number, yes/no, date or text) and how many distinct non-blank values it holds."""
+    """Per column, a plain kind (number, yes/no, date, text or empty when it has no values) and how many distinct non-blank values it holds."""
     out = {}
     for col in df.columns:
         s = df[col]
-        if pd.api.types.is_bool_dtype(s):
+        vals = s.dropna()
+        vals = vals[vals.astype(str).str.strip() != ""]
+        if not len(vals):  # an all-blank column is read as float64 NaN; it is not a number column
+            kind = "empty"
+        elif pd.api.types.is_bool_dtype(s) or vals.map(pd.api.types.is_bool).all():  # blanks make it object dtype
             kind = "yes/no"
         elif pd.api.types.is_numeric_dtype(s):
             kind = "number"
@@ -90,8 +93,6 @@ def column_types(df):
             kind = "date"
         else:
             kind = "text"
-        vals = s.dropna()
-        vals = vals[vals.astype(str).str.strip() != ""]
         out[col] = (kind, int(vals.nunique()))
     return out
 
