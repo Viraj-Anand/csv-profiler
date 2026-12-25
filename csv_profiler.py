@@ -118,6 +118,7 @@ def _head(items, top):
 def report(df, columns=None, top=None):
     dups = duplicate_columns(df)  # a property of the file, so read before columns are picked
     df = _pick(df, columns)
+    dups = [d for d in dups if d in df.columns]
     lines = [overview(df), "", "Data types:"]
     lines += [f"  {col}: {kind}, {n} distinct" for col, (kind, n) in _head(column_types(df).items(), top)] or ["  none"]
     lines += ["", "Missing values:"]
@@ -136,6 +137,7 @@ def profile(df, columns=None, top=None):
     """The same findings as report(), as a dict of plain Python types (JSON-serialisable)."""
     dups = duplicate_columns(df)
     df = _pick(df, columns)
+    dups = [d for d in dups if d in df.columns]
     miss = missing_values(df)
     return {
         "rows": int(len(df)),
