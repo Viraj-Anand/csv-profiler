@@ -45,7 +45,9 @@ def duplicate_rows(df):
 
 def constant_columns(df):
     """Columns holding a single value (or only blanks), which carry no information."""
-    return [col for col in df if len(df) and df[col].nunique(dropna=False) <= 1]
+    def blank_as_na(s):  # " ", "" and empty cells all count as the same blank
+        return s.where(~(s.isna() | s.astype(str).str.strip().eq("")))
+    return [col for col in df if len(df) and blank_as_na(df[col]).nunique(dropna=False) <= 1]
 
 
 def outliers(df):

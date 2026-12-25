@@ -86,6 +86,12 @@ def test_constant_columns_flags_single_value_columns():
     assert p.constant_columns(p.load(SAMPLE)) == []
 
 
+def test_constant_columns_counts_all_blank_cells_as_one_value(tmp_path):
+    f = tmp_path / "blanks.csv"
+    f.write_text("a,b,c\n , ,x\n,  ,x\n")  # a and b hold only blanks (space, empty, spaces); c has one value
+    assert p.constant_columns(p.load(f)) == ["a", "b", "c"]
+
+
 def test_report_and_profile_handle_integer_column_names():
     df = pd.DataFrame([[1, 7, "a"], [2, 7, "b"]])  # labels 0, 1, 2; column 1 is constant
     assert "Constant columns: 1" in p.report(df)
@@ -230,3 +236,15 @@ def test_cli_top_limits_output_and_rejects_zero(tmp_path):
     assert len(_section_lines(ok.stdout, "Data types:")) == 1
     bad = subprocess.run([sys.executable, script, str(SAMPLE), "--top", "0"], capture_output=True, text=True)
     assert bad.returncode == 2 and "must be at least 1" in bad.stderr and "Traceback" not in bad.stderr
+
+
+def test_header_only_csv_profiles_without_error(tmp_path):
+    f = tmp_path / "hdr.csv"
+    f.write_text("a,b\n")
+    df = p.load(f)
+    assert len(df) == 0 and list(df.columns) == ["a", "b"]
+    d = p.profile(df)
+    assert d["rows"] == 0 and d["columns"] == 2
+    assert d["missing"] == {} and d["outliers"] == {} and d["constant_columns"] == []
+    assert d["duplicate_rows"] == 0
+    assert "0 rows, 2 columns" in p.report(df)
