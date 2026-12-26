@@ -76,3 +76,13 @@ def test_cli_text_unchanged(tmp_path):
     assert r.returncode == 0, r.stderr
     assert "Missing values:" in r.stdout
     assert r.stdout == csv_profiler.report(csv_profiler.load(f)) + "\n"
+
+
+def test_strict_exit_codes(tmp_path):
+    bad = tmp_path / "bad.csv"
+    bad.write_text("a,b\n1,x\n2,\n")
+    ok = tmp_path / "ok.csv"
+    ok.write_text("a,b\n1,x\n2,y\n")
+    assert run(bad, "--strict").returncode == 1
+    assert run(bad).returncode == 0
+    assert run(ok, "--strict").returncode == 0

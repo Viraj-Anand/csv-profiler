@@ -1,5 +1,6 @@
 """Look at a CSV file and report missing values, duplicate rows and outliers."""
 import re
+import sys
 from collections import Counter
 
 import pandas as pd
@@ -187,7 +188,6 @@ def main(argv=None):
     """Command-line entry point (the `csv-profiler` console script, or `python csv_profiler.py`)."""
     import argparse
     import json
-    import sys
     sys.stdout.reconfigure(errors="backslashreplace")  # a header the console code page cannot encode must not crash the text report
 
     ap = argparse.ArgumentParser(description="Profile a CSV file: missing values, duplicates, outliers.")
@@ -197,6 +197,7 @@ def main(argv=None):
     ap.add_argument("--json", action="store_true", help="output JSON instead of text report")
     ap.add_argument("--columns", help="comma-separated columns to profile")
     ap.add_argument("--top", type=_positive_int, default=None, metavar="N", help="list at most N columns in each report section")
+    ap.add_argument("--strict", action="store_true", help="exit with status 1 if any missing values, duplicate rows or outliers are found (for CI)")
     args = ap.parse_args(argv)
     wanted = [c for c in (args.columns or "").split(",") if c.strip()]
     if args.sep == "\\t":  # a typed backslash-t means a tab
@@ -213,7 +214,12 @@ def main(argv=None):
         print(json.dumps(profile(df, cols, args.top), indent=2))
     else:
         print(report(df, cols, args.top))
+    if args.strict:
+        p = profile(df, cols)
+        if p["missing"] or p["duplicate_rows"] or p["outliers"]:
+            return 1
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())
