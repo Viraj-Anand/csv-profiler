@@ -52,7 +52,8 @@ def duplicate_columns(df):
 
 def overview(df):
     """Rows, columns and the type pandas chose for each column."""
-    return f"{len(df)} rows, {len(df.columns)} columns\n" + df.dtypes.to_string()
+    r, c = len(df), len(df.columns)
+    return f"{r} row{'' if r == 1 else 's'}, {c} column{'' if c == 1 else 's'}\n" + df.dtypes.to_string()
 
 
 def missing_values(df):

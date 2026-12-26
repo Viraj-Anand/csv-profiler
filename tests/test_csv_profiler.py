@@ -167,7 +167,7 @@ def test_cli_accepts_backslash_t_separator_and_spaced_columns(tmp_path):
     f.write_text("a\tb\tc\n1\t2\t3\n")
     out = subprocess.run([sys.executable, p.__file__, str(f), "--sep", "\\t", "--columns", "a, b"],
                          capture_output=True, text=True)
-    assert out.returncode == 0 and "1 rows, 2 columns" in out.stdout, out.stderr + out.stdout
+    assert out.returncode == 0 and "1 row, 2 columns" in out.stdout, out.stderr + out.stdout
 
 
 def test_cli_typed_backslash_t_is_tab_and_empty_column_names_ignored(tmp_path):
@@ -191,7 +191,7 @@ def test_cli_columns_match_padded_header_names_exactly(tmp_path):
     assert list(json.loads(r.stdout)["dtypes"]) == [" ID "]
     r = subprocess.run([sys.executable, script, str(f), "--columns", "v, v"], capture_output=True, text=True)
     assert r.returncode == 0, r.stderr  # spaces after a comma are still trimmed
-    assert "2 rows, 1 columns" in r.stdout  # a name asked for twice is one column, not a crash
+    assert "2 rows, 1 column\n" in r.stdout  # a name asked for twice is one column, not a crash
 
 
 def test_duplicate_column_names_are_read_from_the_header(tmp_path):
