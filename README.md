@@ -7,9 +7,11 @@ A small script that looks at a CSV file and tells you about its problems: missin
 ## Use
 
 ```
-pip install -r requirements.txt
-python csv_profiler.py sample_data/customers.csv
+pip install .
+csv-profiler sample_data/customers.csv
 ```
+
+`pip install .` (run from this folder) installs the `csv-profiler` command. You can also run the script directly without installing: `pip install -r requirements.txt` then `python csv_profiler.py sample_data/customers.csv`.
 
 For a file split by semicolons or tabs, add `--sep ';'` (or `--sep $'\t'`), before or after the file name. Add `--encoding latin-1` (or `cp1252`, etc.) for files that are not UTF-8. Add `--json` to get the same findings as JSON for scripts. Add `--top N` to list at most N columns in each section of the report (or of the JSON); the row and column counts stay the same.
 
@@ -18,9 +20,9 @@ For a file split by semicolons or tabs, add `--sep ';'` (or `--sep $'\t'`), befo
 ```
 15 rows, 5 columns
 id                 int64
-name              object
+name                 str
 age              float64
-city              object
+city                 str
 monthly_spend    float64
 
 Data types:
@@ -58,8 +60,11 @@ Outliers (1.5 x IQR):
 ## Tests
 
 ```
+pip install ".[test]"
 python -m pytest
 ```
+
+The tests pass on pandas 2 and pandas 3.
 
 ## Limits
 

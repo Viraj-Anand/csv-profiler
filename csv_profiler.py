@@ -27,7 +27,7 @@ def _spaces_as_blank(df):
     """A cell holding only spaces is blank, like an empty one. pandas reads a column with such a cell as text, so make the spaces NaN and, when the rest are numbers, make the column numeric again."""
     for col in df.columns:
         s = df[col]
-        if s.dtype != object:
+        if not (s.dtype == object or isinstance(s.dtype, pd.StringDtype)):  # text is object in pandas 2, the str dtype in pandas 3
             continue
         blank = s.notna() & s.astype(str).str.strip().eq("")
         if not blank.any():
@@ -56,9 +56,14 @@ def overview(df):
     return f"{r} row{'' if r == 1 else 's'}, {c} column{'' if c == 1 else 's'}\n" + df.dtypes.to_string()
 
 
+def _blank_mask(s):
+    """True for empty cells and cells holding only spaces."""
+    return s.isna() | s.astype(str).str.strip().eq("")
+
+
 def missing_values(df):
     """Number of empty cells per column, only for columns that have any."""
-    counts = (df.isna() | df.astype(str).apply(lambda c: c.str.strip().eq(""))).sum()
+    counts = pd.Series({col: int(_blank_mask(df.iloc[:, i]).sum()) for i, col in enumerate(df.columns)}, dtype="int64")
     return counts[counts > 0]
 
 
@@ -167,20 +172,23 @@ def profile(df, columns=None, top=None):
     }
 
 
-if __name__ == "__main__":
+def _positive_int(s):
+    import argparse
+    try:
+        n = int(s)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"must be a whole number, got {s!r}")
+    if n < 1:
+        raise argparse.ArgumentTypeError("must be at least 1")
+    return n
+
+
+def main(argv=None):
+    """Command-line entry point (the `csv-profiler` console script, or `python csv_profiler.py`)."""
     import argparse
     import json
     import sys
     sys.stdout.reconfigure(errors="backslashreplace")  # a header the console code page cannot encode must not crash the text report
-
-    def _positive_int(s):
-        try:
-            n = int(s)
-        except ValueError:
-            raise argparse.ArgumentTypeError(f"must be a whole number, got {s!r}")
-        if n < 1:
-            raise argparse.ArgumentTypeError("must be at least 1")
-        return n
 
     ap = argparse.ArgumentParser(description="Profile a CSV file: missing values, duplicates, outliers.")
     ap.add_argument("file")
@@ -189,7 +197,7 @@ if __name__ == "__main__":
     ap.add_argument("--json", action="store_true", help="output JSON instead of text report")
     ap.add_argument("--columns", help="comma-separated columns to profile")
     ap.add_argument("--top", type=_positive_int, default=None, metavar="N", help="list at most N columns in each report section")
-    args = ap.parse_args()
+    args = ap.parse_args(argv)
     wanted = [c for c in (args.columns or "").split(",") if c.strip()]
     if args.sep == "\\t":  # a typed backslash-t means a tab
         args.sep = "\t"
@@ -205,3 +213,7 @@ if __name__ == "__main__":
         print(json.dumps(profile(df, cols, args.top), indent=2))
     else:
         print(report(df, cols, args.top))
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,23 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "csv-profiler"
+version = "0.1.0"
+description = "Report missing values, duplicate rows and outliers in a CSV file."
+readme = "README.md"
+requires-python = ">=3.11"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "Viraj Anand" }]
+dependencies = ["pandas"]
+
+[project.optional-dependencies]
+test = ["pytest"]
+
+[project.scripts]
+csv-profiler = "csv_profiler:main"
+
+[tool.setuptools]
+py-modules = ["csv_profiler"]
