@@ -23,8 +23,24 @@ def _repeated(names):
     return [n for n in dict.fromkeys(names) if counts[n] > 1]
 
 
+def _spaces_as_blank(df):
+    """A cell holding only spaces is blank, like an empty one. pandas reads a column with such a cell as text, so make the spaces NaN and, when the rest are numbers, make the column numeric again."""
+    for col in df.columns:
+        s = df[col]
+        if s.dtype != object:
+            continue
+        blank = s.notna() & s.astype(str).str.strip().eq("")
+        if not blank.any():
+            continue
+        s = s.mask(blank)
+        nums = pd.to_numeric(s, errors="coerce")
+        df[col] = nums if (nums.notna() | s.isna()).all() else s
+    return df
+
+
 def load(path, sep=",", encoding="utf-8"):
-    df = pd.read_csv(path, encoding=encoding, **_sep_args(sep))
+    df = pd.read_csv(path, encoding=encoding, index_col=False, **_sep_args(sep))  # index_col=False: a row with an extra trailing field must not turn the first column into the index
+    df = _spaces_as_blank(df)
     df.attrs["duplicate_columns"] = _repeated(_header_names(path, sep, encoding))
     return df
 

@@ -255,6 +255,15 @@ def test_column_types_all_blank_column_is_empty_not_number(tmp_path):
     assert "  b: empty, 0 distinct" in p.report(df)
 
 
+def test_space_only_cell_does_not_turn_a_number_column_into_text(tmp_path):
+    f = tmp_path / "sp.csv"
+    f.write_text("n,id\n1,a\n , b\n2,c\n3,d\n4,e\n100,f\n")  # the blank cell in n is a space, not empty
+    df = p.load(f)
+    assert p.column_types(df)["n"] == ("number", 5)  # pandas made n text, so 100 was never checked
+    assert p.outliers(df) == {"n": 1}
+    assert p.missing_values(df).to_dict() == {"n": 1}
+
+
 def test_yes_no_column_with_blank_cells_is_still_yes_no(tmp_path):
     f = tmp_path / "flags.csv"
     f.write_text("flag,n\nTrue,1\n,2\nFalse,\n")  # the blank cells make pandas read "flag" as object dtype
@@ -323,6 +332,16 @@ def test_header_only_csv_profiles_without_error(tmp_path):
     assert d["missing"] == {} and d["outliers"] == {} and d["constant_columns"] == []
     assert d["duplicate_rows"] == 0
     assert "0 rows, 2 columns" in p.report(df)
+
+
+def test_rows_with_an_extra_trailing_field_do_not_shift_the_columns(tmp_path):
+    # pandas treated the first column as the index here, so every value moved one column left
+    f = tmp_path / "trail.csv"
+    f.write_text("name,score\nann,1,\nbob,2,\n")
+    df = p.load(f)
+    assert list(df.columns) == ["name", "score"]
+    assert df["name"].tolist() == ["ann", "bob"]
+    assert df["score"].tolist() == [1, 2]
 
 
 def test_cli_text_report_survives_unencodable_column_names(tmp_path):
