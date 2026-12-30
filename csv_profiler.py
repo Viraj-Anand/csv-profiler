@@ -1,9 +1,11 @@
 """Look at a CSV file and report missing values, duplicate rows and outliers."""
 import argparse
+import csv
 import json
 import os
 import re
 import sys
+import warnings
 from collections import Counter
 from collections.abc import Hashable, Iterable
 from os import PathLike
@@ -48,16 +50,44 @@ def _spaces_as_blank(df: pd.DataFrame) -> pd.DataFrame:
     return df
 
 
-def load(path: Source, sep: str = ",", encoding: str = "utf-8") -> pd.DataFrame:
-    df = pd.read_csv(path, encoding=encoding, index_col=False, **_sep_args(sep))  # index_col=False: a row with an extra trailing field must not turn the first column into the index
+def _field_counts(path: Source, sep: str, encoding: str) -> list[int]:
+    """Number of fields on each non-blank line, header line first. Quoted separators count as one field for a one-character separator; a longer separator is split literally."""
+    with open(path, encoding=encoding, newline="") as f:
+        if len(sep) == 1:
+            return [len(row) for row in csv.reader(f, delimiter=sep) if row]
+        return [len(line.split(sep)) for line in f if line.strip("\r\n")]
+
+
+def _wrong_width_rows(path: Source, sep: str, encoding: str) -> int:
+    """Data rows with a different number of fields from the header. pandas silently drops the extra fields of a long row and fills a short row with blanks."""
+    counts = _field_counts(path, sep, encoding)
+    if not counts:
+        return 0
+    return sum(1 for n in counts[1:] if n != counts[0])
+
+
+def load(path: Source, sep: str = ",", encoding: str = "utf-8", decimal: str = ".") -> pd.DataFrame:
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", pd.errors.ParserWarning)  # a long row is counted and reported below, not only warned about
+        # index_col=False: a row with an extra trailing field must not turn the first column into the index.
+        # on_bad_lines="skip": a row with more fields than the header is left out (pandas otherwise raises
+        # ParserError when the bad row is not the first one); _wrong_width_rows counts it.
+        # decimal: "," reads "1,5" as the number 1.5 (European files); otherwise such a column is text.
+        df = pd.read_csv(path, encoding=encoding, index_col=False, on_bad_lines="skip", decimal=decimal, **_sep_args(sep))
     df = _spaces_as_blank(df)
     df.attrs["duplicate_columns"] = _repeated(_header_names(path, sep, encoding))
+    df.attrs["wrong_width_rows"] = _wrong_width_rows(path, sep, encoding)
     return df
 
 
 def duplicate_columns(df: pd.DataFrame) -> list[str]:
     """Header names that appear more than once in the file, in header order. Recorded by load()."""
     return list(df.attrs.get("duplicate_columns", []))
+
+
+def wrong_width_rows(df: pd.DataFrame) -> int:
+    """Data rows whose field count differs from the header's. A property of the file, recorded by load()."""
+    return int(df.attrs.get("wrong_width_rows", 0))
 
 
 def overview(df: pd.DataFrame) -> str:
@@ -109,6 +139,15 @@ def outliers(df: pd.DataFrame) -> dict[Hashable, int]:
     return found
 
 
+_ISO_DATE = re.compile(r"\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?)?")
+
+
+def _iso_dates(vals: pd.Series) -> bool:
+    """True when every value is an ISO 8601 date (2024-01-31), optionally with a time. Only this form is read as a date: 01/02/2024 could be either month first or day first."""
+    text = vals.astype(str).str.strip()
+    return bool(text.str.fullmatch(_ISO_DATE).all() and pd.to_datetime(text, format="ISO8601", errors="coerce", utc=True).notna().all())
+
+
 def column_types(df: pd.DataFrame) -> dict[Hashable, tuple[str, int]]:
     """Per column, a plain kind (number, yes/no, date, text or empty when it has no values) and how many distinct non-blank values it holds."""
     out = {}
@@ -122,7 +161,7 @@ def column_types(df: pd.DataFrame) -> dict[Hashable, tuple[str, int]]:
             kind = "yes/no"
         elif pd.api.types.is_numeric_dtype(s):
             kind = "number"
-        elif pd.api.types.is_datetime64_any_dtype(s):
+        elif pd.api.types.is_datetime64_any_dtype(s) or _iso_dates(vals):  # read_csv leaves dates as text, so check the text too
             kind = "date"
         else:
             kind = "text"
@@ -155,6 +194,7 @@ def report(df: pd.DataFrame, columns: list[str] | None = None, top: int | None =
     miss = missing_values(df)
     lines += [f"  {col}: {n}" for col, n in _head(miss.items(), top)] or ["  none"]
     lines += ["", f"Duplicate rows: {duplicate_rows(df)}", "",
+              f"Rows with a different field count: {wrong_width_rows(df)}", "",
               f"Duplicate column names: {', '.join(map(str, _head(dups, top))) or 'none'}", "",
               f"Constant columns: {', '.join(map(str, _head(constant_columns(df), top))) or 'none'}",
               "", "Outliers (1.5 x IQR):"]
@@ -196,6 +236,8 @@ def markdown_report(df: pd.DataFrame, columns: list[str] | None = None, top: int
     lines += ["", "## Duplicates", "",
               f"- Duplicate rows: {d['duplicate_rows']}",
               f"- Duplicate column names: {', '.join(_md(c) for c in d['duplicate_columns']) or 'none'}",
+              "", "## Rows with a different field count", "",
+              f"- Rows with a different field count: {d['ragged_rows']}",
               "", "## Constant columns", ""]
     lines += _md_list(d["constant_columns"])
     lines += ["", "## Outliers (1.5 x IQR)", ""]
@@ -215,6 +257,7 @@ def profile(df: pd.DataFrame, columns: list[str] | None = None, top: int | None 
         "dtypes": {str(col): str(dt) for col, dt in _head(df.dtypes.items(), top)},
         "missing": {str(col): int(n) for col, n in _head(miss.items(), top)},
         "duplicate_rows": duplicate_rows(df),
+        "ragged_rows": wrong_width_rows(df),
         "duplicate_columns": [str(col) for col in _head(dups, top)],
         "constant_columns": [str(col) for col in _head(constant_columns(df), top)],
         "outliers": {str(col): int(n) for col, n in _head(outliers(df).items(), top)},
@@ -243,12 +286,13 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("file")
     ap.add_argument("--sep", default=",", help="column separator, e.g. ';' or $'\\t'")
     ap.add_argument("--encoding", default="utf-8", help="file encoding, e.g. latin-1 or cp1252")
+    ap.add_argument("--decimal", default=".", help="decimal mark in number columns: '.' (the default) or ',' (e.g. 1,5 in European files)")
     ap.add_argument("--format", choices=["text", "markdown", "json"], default=None,
                     help="report format: text (the default), markdown (tables, for docs or issues) or json")
     ap.add_argument("--json", action="store_true", help="same as --format json")
     ap.add_argument("--columns", help="comma-separated columns to profile")
     ap.add_argument("--top", type=_positive_int, default=None, metavar="N", help="list at most N columns in each report section")
-    ap.add_argument("--strict", action="store_true", help="exit with status 1 if any missing values, duplicate rows or outliers are found (for CI)")
+    ap.add_argument("--strict", action="store_true", help="exit with status 1 if any missing values, duplicate rows, rows with a different field count or outliers are found (for CI)")
     args = ap.parse_args(argv)
     if args.json:
         if args.format not in (None, "json"):
@@ -260,14 +304,22 @@ def main(argv: list[str] | None = None) -> int:
         args.sep = "\t"
     if args.sep == "":  # pandas rejects an empty separator with a confusing ValueError; say so up front
         ap.error("--sep must not be empty")
+    if len(args.decimal) != 1:  # pandas accepts exactly one decimal character
+        ap.error(f"--decimal must be a single character, got {args.decimal!r}")
+    if args.decimal == args.sep:  # "1,5" cannot be split into fields and read as a number at the same time
+        ap.error("--decimal and --sep must be different characters")
     if os.path.isdir(args.file):  # on Windows, opening a folder fails with "Permission denied"; say what is wrong
         sys.exit(f"cannot read {args.file}: it is a folder, not a CSV file")
+    if not os.path.exists(args.file):  # otherwise the OSError text is "[Errno 2] No such file or directory: ..."
+        sys.exit(f"cannot read {args.file}: no such file. Check the path and the folder you run the command from.")
     try:
-        df = load(args.file, args.sep, args.encoding)
+        df = load(args.file, args.sep, args.encoding, args.decimal)
     except UnicodeDecodeError:  # a ValueError, so it must come first: the bytes are not in this encoding
         sys.exit(f"cannot read {args.file}: it is not valid {args.encoding} text. Pass the file's encoding with --encoding, "
                  "e.g. cp1252 for a file saved by Excel on Windows, or latin-1.")
-    except (OSError, ValueError, LookupError) as e:  # ValueError: empty/malformed; LookupError: unknown encoding name
+    except pd.errors.EmptyDataError:  # a ValueError, so it must come before the generic one: no text, or no header line
+        sys.exit(f"cannot read {args.file}: the file is empty or has no header row")
+    except (OSError, ValueError, LookupError) as e:  # ValueError: malformed; LookupError: unknown encoding name
         sys.exit(f"cannot read {args.file}: {e}")
     # a name matches the header exactly ("  ID " stays as written), else with the spaces around it trimmed ("a, b")
     cols = [c if c in df.columns else c.strip() for c in wanted] or None
@@ -279,7 +331,7 @@ def main(argv: list[str] | None = None) -> int:
         print(report(df, cols, args.top))
     if args.strict:
         p = profile(df, cols)
-        if p["missing"] or p["duplicate_rows"] or p["outliers"]:
+        if p["missing"] or p["duplicate_rows"] or p["ragged_rows"] or p["outliers"]:
             return 1
     return 0
 

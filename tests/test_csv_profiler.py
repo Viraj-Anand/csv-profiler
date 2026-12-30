@@ -52,11 +52,9 @@ def test_cli_exits_with_a_message_on_bad_input(tmp_path):
 
     empty = tmp_path / "empty.csv"
     empty.write_text("")
-    ragged = tmp_path / "ragged.csv"
-    ragged.write_text("a,b\n1,2\n3,4,5\n")
     binary = tmp_path / "binary.csv"
     binary.write_bytes(b"\xff\xfe\x00\x81bad")
-    for args in ([], [str(tmp_path / "nope.csv")], [str(empty)], [str(ragged)], [str(binary)]):
+    for args in ([], [str(tmp_path / "nope.csv")], [str(empty)], [str(binary)]):  # a ragged file is reported, not rejected: see test_ragged_rows.py
         r = subprocess.run([sys.executable, str(SAMPLE.parent.parent / "csv_profiler.py"), *args], capture_output=True, text=True)
         assert r.returncode != 0 and r.stderr and "Traceback" not in r.stderr
 
@@ -245,6 +243,26 @@ def test_column_types_summarises_each_column():
                        "day": pd.to_datetime(["2024-01-01", "2024-01-02", "2024-01-02"]),
                        "t": ["a", " ", "a"]})
     assert p.column_types(df) == {"n": ("number", 2), "flag": ("yes/no", 2), "day": ("date", 2), "t": ("text", 1)}
+
+
+def test_iso_date_text_column_is_date(tmp_path):
+    f = tmp_path / "when.csv"
+    f.write_text("when,n\n2024-01-01,1\n2024-02-29,2\n2024-01-01,3\n", encoding="utf-8")
+    assert p.column_types(p.load(f))["when"] == ("date", 2)
+
+
+def test_iso_date_with_time_is_date(tmp_path):
+    f = tmp_path / "stamps.csv"
+    f.write_text("at\n2024-01-31T10:30:00\n2024-01-31 09:00\n2024-01-31T10:30:00Z\n", encoding="utf-8")
+    assert p.column_types(p.load(f))["at"] == ("date", 3)
+
+
+def test_text_that_only_looks_like_a_date_stays_text(tmp_path):
+    f = tmp_path / "bad.csv"
+    # 2024-02-30 does not exist; 01/02/2024 is ambiguous; the last column mixes in a non-date
+    f.write_text("impossible,slashes,mixed\n2024-02-30,2024/01/01,2024-01-01\n2024-01-05,01/02/2024,hello\n", encoding="utf-8")
+    kinds = {c: k for c, (k, _) in p.column_types(p.load(f)).items()}
+    assert kinds == {"impossible": "text", "slashes": "text", "mixed": "text"}
 
 
 def test_column_types_all_blank_column_is_empty_not_number(tmp_path):

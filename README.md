@@ -13,7 +13,7 @@ csv-profiler sample_data/customers.csv
 
 `pip install .` (run from this folder) installs the `csv-profiler` command. You can also run the script directly without installing: `pip install -r requirements.txt` then `python csv_profiler.py sample_data/customers.csv`.
 
-For a file split by semicolons or tabs, add `--sep ';'` (or `--sep $'\t'`), before or after the file name. Add `--encoding latin-1` (or `cp1252`, etc.) for files that are not UTF-8. Add `--format markdown` to get the same findings as Markdown (a heading per section, tables for per-column results), ready to paste into an issue or a doc. `--format json` gives JSON for scripts, and `--format text` (the default) gives the plain report; `--json` is a shorthand for `--format json`. Add `--top N` to list at most N columns in each section of the report (or of the JSON); the row and column counts stay the same. Add `--strict` to exit with status 1 when any missing values, duplicate rows or outliers are found, so it can gate a CI job.
+For a file split by semicolons or tabs, add `--sep ';'` (or `--sep $'\t'`), before or after the file name. Add `--encoding latin-1` (or `cp1252`, etc.) for files that are not UTF-8. For European files that write decimals with a comma (`1,5`), add `--decimal ','` (with `--sep ';'` they are usually semicolon files too); without it such columns are read as text and get no outlier check. The separator and the decimal mark must be different characters. Add `--format markdown` to get the same findings as Markdown (a heading per section, tables for per-column results), ready to paste into an issue or a doc. `--format json` gives JSON for scripts, and `--format text` (the default) gives the plain report; `--json` is a shorthand for `--format json`. Add `--top N` to list at most N columns in each section of the report (or of the JSON); the row and column counts stay the same. Add `--strict` to exit with status 1 when any missing values, duplicate rows, rows with a different field count or outliers are found, so it can gate a CI job.
 
 `sample_data/customers.csv` is a made-up file with problems planted on purpose. Output:
 
@@ -38,6 +38,8 @@ Missing values:
   monthly_spend: 2
 
 Duplicate rows: 2
+
+Rows with a different field count: 0
 
 Duplicate column names: none
 
@@ -65,9 +67,10 @@ Markdown output for `sample_data/customers.csv` (`--format markdown --top 2`), a
 
 ## How it works
 
-- **Data types:** each column's kind (number, yes/no, date or text) and how many distinct non-blank values it holds.
+- **Data types:** each column's kind (number, yes/no, date or text) and how many distinct non-blank values it holds. A column is a date when every value is an ISO 8601 date such as `2024-01-31` (optionally with a time). Other date formats, such as `01/02/2024`, are shown as text, since the day and month order cannot be told apart.
 - **Missing values:** empty cells per column.
 - **Duplicates:** rows that repeat an earlier row exactly. An `id` column is ignored, since ids are unique by design.
+- **Rows with a different field count:** data rows with more or fewer fields than the header, usually a stray comma or a missing one. A long row (more fields than the header) is left out of the data, since pandas cannot place its extra fields, and a short row is kept with blanks in the missing fields. The script counts both kinds and reports the total, so a long row no longer disappears from the report without a trace. A separator inside quotes (`"x, y"`) is one field. With a separator longer than one character (such as `||`) the split is literal and ignores quotes.
 - **Duplicate column names:** header names that appear more than once in the file. pandas renames repeats on load (`a` becomes `a.1`), so the script reads the header again to find them. A blank header cell is shown as pandas names it, `Unnamed: N` (N is the 0-based column position), so select such a column with `--columns "Unnamed: 1"`.
 - **Constant columns:** columns with a single value (or only blanks), which carry no information.
 - **Outliers:** in each numeric column, values more than 1.5 x IQR below the first quartile or above the third.

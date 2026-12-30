@@ -34,6 +34,7 @@ def test_profile_exact():
         "dtypes": {c: str(t) for c, t in df.dtypes.items()},
         "missing": {"b": 1},
         "duplicate_rows": 1,
+        "ragged_rows": 0,
         "duplicate_columns": [],
         "constant_columns": ["c"],
         "outliers": {"a": 1},
