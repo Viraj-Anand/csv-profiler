@@ -264,7 +264,10 @@ def main(argv: list[str] | None = None) -> int:
         sys.exit(f"cannot read {args.file}: it is a folder, not a CSV file")
     try:
         df = load(args.file, args.sep, args.encoding)
-    except (OSError, ValueError, LookupError) as e:  # ValueError: empty/malformed/wrong encoding; LookupError: unknown encoding name
+    except UnicodeDecodeError:  # a ValueError, so it must come first: the bytes are not in this encoding
+        sys.exit(f"cannot read {args.file}: it is not valid {args.encoding} text. Pass the file's encoding with --encoding, "
+                 "e.g. cp1252 for a file saved by Excel on Windows, or latin-1.")
+    except (OSError, ValueError, LookupError) as e:  # ValueError: empty/malformed; LookupError: unknown encoding name
         sys.exit(f"cannot read {args.file}: {e}")
     # a name matches the header exactly ("  ID " stays as written), else with the spaces around it trimmed ("a, b")
     cols = [c if c in df.columns else c.strip() for c in wanted] or None

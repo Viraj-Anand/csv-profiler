@@ -373,3 +373,16 @@ def test_cli_rejects_empty_separator_without_traceback(tmp_path):
     assert r.returncode == 2, r.stderr
     assert "--sep must not be empty" in r.stderr
     assert "Traceback" not in r.stderr
+
+
+def test_cli_says_which_encoding_to_pass_when_the_file_is_not_utf8(tmp_path):
+    import subprocess
+    f = tmp_path / "excel.csv"
+    f.write_bytes("name,city\ncaf\u00e9,Z\u00fcrich\n".encode("cp1252"))  # the way Excel on Windows often saves
+    script = str(Path(p.__file__))
+    r = subprocess.run([sys.executable, script, str(f)], capture_output=True, text=True)
+    assert r.returncode == 1, r.stdout
+    assert "not valid utf-8 text" in r.stderr and "--encoding" in r.stderr and "cp1252" in r.stderr
+    assert "Traceback" not in r.stderr and "codec" not in r.stderr  # the raw codec message is not shown
+    ok = subprocess.run([sys.executable, script, str(f), "--encoding", "cp1252"], capture_output=True, text=True)
+    assert ok.returncode == 0, ok.stderr

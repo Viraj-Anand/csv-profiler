@@ -68,7 +68,7 @@ Markdown output for `sample_data/customers.csv` (`--format markdown --top 2`), a
 - **Data types:** each column's kind (number, yes/no, date or text) and how many distinct non-blank values it holds.
 - **Missing values:** empty cells per column.
 - **Duplicates:** rows that repeat an earlier row exactly. An `id` column is ignored, since ids are unique by design.
-- **Duplicate column names:** header names that appear more than once in the file. pandas renames repeats on load (`a` becomes `a.1`), so the script reads the header again to find them.
+- **Duplicate column names:** header names that appear more than once in the file. pandas renames repeats on load (`a` becomes `a.1`), so the script reads the header again to find them. A blank header cell is shown as pandas names it, `Unnamed: N` (N is the 0-based column position), so select such a column with `--columns "Unnamed: 1"`.
 - **Constant columns:** columns with a single value (or only blanks), which carry no information.
 - **Outliers:** in each numeric column, values more than 1.5 x IQR below the first quartile or above the third.
 
@@ -81,7 +81,7 @@ python -m pytest -q
 
 Use `python -m pip` and `python -m pytest` so both run from the same interpreter. If pytest fails with `ModuleNotFoundError: No module named 'pandas'`, the Python that runs pytest does not have the dependencies; install them into that interpreter (`python -m pip install -r requirements.txt`) and run again.
 
-The tests pass on pandas 2 and pandas 3.
+The tests pass on pandas 2.3 and pandas 3.1 (Python 3.11). CI installs the latest pandas, so a new pandas release is the first thing to check if a test starts failing.
 
 ## Limits
 
