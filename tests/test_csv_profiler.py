@@ -357,6 +357,14 @@ def test_cli_text_report_survives_unencodable_column_names(tmp_path):
     assert "\\u540d\\u524d" in r.stdout  # escaped, not crashed
 
 
+def test_cli_says_when_the_path_is_a_folder(tmp_path):
+    import subprocess
+    r = subprocess.run([sys.executable, str(Path(p.__file__)), str(tmp_path)], capture_output=True, text=True)
+    assert r.returncode == 1, r.stderr
+    assert "it is a folder, not a CSV file" in r.stderr
+    assert "Traceback" not in r.stderr
+
+
 def test_cli_rejects_empty_separator_without_traceback(tmp_path):
     import subprocess
     f = tmp_path / "d.csv"

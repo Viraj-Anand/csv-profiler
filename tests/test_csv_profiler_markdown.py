@@ -47,7 +47,8 @@ def test_markdown_tables_match_profile():
     assert "| a | 1 |" in md  # one outlier in column a
     assert "- Duplicate rows: 1" in md
     assert "| c | text | text | 1 |" not in md  # kind is not repeated as the pandas dtype
-    assert "| c | object | text | 1 |" in md or "| c | str | text | 1 |" in md
+    # the pandas dtype depends on the version (object on pandas 2, str on pandas 3), so use the frame's own dtype
+    assert f"| c | {df['c'].dtype} | text | 1 |" in md
     assert "- c" in md  # constant column listed
 
 

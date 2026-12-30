@@ -1,6 +1,7 @@
 """Look at a CSV file and report missing values, duplicate rows and outliers."""
 import argparse
 import json
+import os
 import re
 import sys
 from collections import Counter
@@ -259,6 +260,8 @@ def main(argv: list[str] | None = None) -> int:
         args.sep = "\t"
     if args.sep == "":  # pandas rejects an empty separator with a confusing ValueError; say so up front
         ap.error("--sep must not be empty")
+    if os.path.isdir(args.file):  # on Windows, opening a folder fails with "Permission denied"; say what is wrong
+        sys.exit(f"cannot read {args.file}: it is a folder, not a CSV file")
     try:
         df = load(args.file, args.sep, args.encoding)
     except (OSError, ValueError, LookupError) as e:  # ValueError: empty/malformed/wrong encoding; LookupError: unknown encoding name

@@ -75,12 +75,14 @@ Markdown output for `sample_data/customers.csv` (`--format markdown --top 2`), a
 ## Tests
 
 ```
-pip install ".[test]"
-python -m pytest
+python -m pip install ".[test]"
+python -m pytest -q
 ```
+
+Use `python -m pip` and `python -m pytest` so both run from the same interpreter. If pytest fails with `ModuleNotFoundError: No module named 'pandas'`, the Python that runs pytest does not have the dependencies; install them into that interpreter (`python -m pip install -r requirements.txt`) and run again.
 
 The tests pass on pandas 2 and pandas 3.
 
 ## Limits
 
-A missing or empty file, or no argument, prints a one-line error instead of a traceback. Outliers are checked per column with a simple rule, so a skewed column can show false positives. Only numeric columns are checked, and the whole file is loaded into memory.
+A missing or empty file, a folder given as the file, or no argument, prints a one-line error instead of a traceback. Outliers are checked per column with a simple rule, so a skewed column can show false positives. Only numeric columns are checked, and the whole file is loaded into memory.
