@@ -13,7 +13,7 @@ csv-profiler sample_data/customers.csv
 
 `pip install .` (run from this folder) installs the `csv-profiler` command. You can also run the script directly without installing: `pip install -r requirements.txt` then `python csv_profiler.py sample_data/customers.csv`.
 
-For a file split by semicolons or tabs, add `--sep ';'` (or `--sep $'\t'`), before or after the file name. Add `--encoding latin-1` (or `cp1252`, etc.) for files that are not UTF-8. Add `--json` to get the same findings as JSON for scripts. Add `--top N` to list at most N columns in each section of the report (or of the JSON); the row and column counts stay the same. Add `--strict` to exit with status 1 when any missing values, duplicate rows or outliers are found, so it can gate a CI job.
+For a file split by semicolons or tabs, add `--sep ';'` (or `--sep $'\t'`), before or after the file name. Add `--encoding latin-1` (or `cp1252`, etc.) for files that are not UTF-8. Add `--format markdown` to get the same findings as Markdown (a heading per section, tables for per-column results), ready to paste into an issue or a doc. `--format json` gives JSON for scripts, and `--format text` (the default) gives the plain report; `--json` is a shorthand for `--format json`. Add `--top N` to list at most N columns in each section of the report (or of the JSON); the row and column counts stay the same. Add `--strict` to exit with status 1 when any missing values, duplicate rows or outliers are found, so it can gate a CI job.
 
 `sample_data/customers.csv` is a made-up file with problems planted on purpose. Output:
 
@@ -46,6 +46,21 @@ Constant columns: none
 Outliers (1.5 x IQR):
   age: 1
   monthly_spend: 2
+```
+
+Markdown output for `sample_data/customers.csv` (`--format markdown --top 2`), abridged:
+
+```
+# CSV profile
+
+15 rows, 5 columns
+
+## Missing values
+
+| Column | Empty cells |
+| --- | --- |
+| age | 1 |
+| city | 1 |
 ```
 
 ## How it works

@@ -1,30 +1,38 @@
 """Look at a CSV file and report missing values, duplicate rows and outliers."""
+import argparse
+import json
 import re
 import sys
 from collections import Counter
+from collections.abc import Hashable, Iterable
+from os import PathLike
+from typing import Any, TypeVar
 
 import pandas as pd
 
+Source = str | PathLike[str]  # a file name, as a string or a path object
+T = TypeVar("T")
 
-def _sep_args(sep):
+
+def _sep_args(sep: str) -> dict[str, Any]:
     """pandas reads a separator longer than one character as a regex ('||' would split on empty matches), so match it literally."""
     if len(sep) > 1:
         return {"sep": re.escape(sep), "engine": "python"}
     return {"sep": sep}
 
 
-def _header_names(path, sep, encoding):
+def _header_names(path: Source, sep: str, encoding: str) -> list[str]:
     """The header names as written in the file. read_csv renames repeats (a, a.1), so read the first row again."""
     first = pd.read_csv(path, encoding=encoding, header=None, nrows=1, dtype=str, keep_default_na=False, **_sep_args(sep))
     return [v for v in first.iloc[0].tolist() if v.strip() != ""]  # blank or whitespace-only header cells are not names
 
 
-def _repeated(names):
+def _repeated(names: list[str]) -> list[str]:
     counts = Counter(names)
     return [n for n in dict.fromkeys(names) if counts[n] > 1]
 
 
-def _spaces_as_blank(df):
+def _spaces_as_blank(df: pd.DataFrame) -> pd.DataFrame:
     """A cell holding only spaces is blank, like an empty one. pandas reads a column with such a cell as text, so make the spaces NaN and, when the rest are numbers, make the column numeric again."""
     for col in df.columns:
         s = df[col]
@@ -39,36 +47,36 @@ def _spaces_as_blank(df):
     return df
 
 
-def load(path, sep=",", encoding="utf-8"):
+def load(path: Source, sep: str = ",", encoding: str = "utf-8") -> pd.DataFrame:
     df = pd.read_csv(path, encoding=encoding, index_col=False, **_sep_args(sep))  # index_col=False: a row with an extra trailing field must not turn the first column into the index
     df = _spaces_as_blank(df)
     df.attrs["duplicate_columns"] = _repeated(_header_names(path, sep, encoding))
     return df
 
 
-def duplicate_columns(df):
+def duplicate_columns(df: pd.DataFrame) -> list[str]:
     """Header names that appear more than once in the file, in header order. Recorded by load()."""
     return list(df.attrs.get("duplicate_columns", []))
 
 
-def overview(df):
+def overview(df: pd.DataFrame) -> str:
     """Rows, columns and the type pandas chose for each column."""
     r, c = len(df), len(df.columns)
     return f"{r} row{'' if r == 1 else 's'}, {c} column{'' if c == 1 else 's'}\n" + df.dtypes.to_string()
 
 
-def _blank_mask(s):
+def _blank_mask(s: pd.Series) -> pd.Series:
     """True for empty cells and cells holding only spaces."""
     return s.isna() | s.astype(str).str.strip().eq("")
 
 
-def missing_values(df):
+def missing_values(df: pd.DataFrame) -> pd.Series:
     """Number of empty cells per column, only for columns that have any."""
     counts = pd.Series({col: int(_blank_mask(df.iloc[:, i]).sum()) for i, col in enumerate(df.columns)}, dtype="int64")
     return counts[counts > 0]
 
 
-def duplicate_rows(df):
+def duplicate_rows(df: pd.DataFrame) -> int:
     """Rows that repeat an earlier row exactly, ignoring id columns ("ID", " Id " count too)."""
     ids = [c for c in df.columns if str(c).strip().lower() == "id"]
     rest = df.drop(columns=ids)
@@ -77,14 +85,14 @@ def duplicate_rows(df):
     return int(rest.duplicated().sum())
 
 
-def constant_columns(df):
+def constant_columns(df: pd.DataFrame) -> list[Hashable]:
     """Columns holding a single value (or only blanks), which carry no information."""
-    def blank_as_na(s):  # " ", "" and empty cells all count as the same blank
+    def blank_as_na(s: pd.Series) -> pd.Series:  # " ", "" and empty cells all count as the same blank
         return s.where(~(s.isna() | s.astype(str).str.strip().eq("")))
     return [col for col in df if len(df) and blank_as_na(df[col]).nunique(dropna=False) <= 1]
 
 
-def outliers(df):
+def outliers(df: pd.DataFrame) -> dict[Hashable, int]:
     """Per numeric column, how many values lie more than 1.5 x IQR outside the quartiles. Infinite values always count."""
     found = {}
     for col in df.select_dtypes("number"):
@@ -100,7 +108,7 @@ def outliers(df):
     return found
 
 
-def column_types(df):
+def column_types(df: pd.DataFrame) -> dict[Hashable, tuple[str, int]]:
     """Per column, a plain kind (number, yes/no, date, text or empty when it has no values) and how many distinct non-blank values it holds."""
     out = {}
     for col in df.columns:
@@ -121,7 +129,7 @@ def column_types(df):
     return out
 
 
-def _pick(df, columns):
+def _pick(df: pd.DataFrame, columns: list[str] | None) -> pd.DataFrame:
     if columns is None:
         return df
     bad = [c for c in columns if c not in df.columns]
@@ -130,13 +138,13 @@ def _pick(df, columns):
     return df[list(dict.fromkeys(columns))]  # a name asked for twice is still one column
 
 
-def _head(items, top):
+def _head(items: Iterable[T], top: int | None) -> list[T]:
     """First `top` items of a list, or all of them when top is None."""
-    items = list(items)
-    return items if top is None else items[:top]
+    seq = list(items)
+    return seq if top is None else seq[:top]
 
 
-def report(df, columns=None, top=None):
+def report(df: pd.DataFrame, columns: list[str] | None = None, top: int | None = None) -> str:
     dups = duplicate_columns(df)  # a property of the file, so read before columns are picked
     df = _pick(df, columns)
     dups = [d for d in dups if d in df.columns]
@@ -154,7 +162,47 @@ def report(df, columns=None, top=None):
     return "\n".join(lines)
 
 
-def profile(df, columns=None, top=None):
+_MD_SPECIAL = re.compile(r"([\\`*_\[\]<>|])")
+
+
+def _md(value: object) -> str:
+    """A value as text that is safe in a Markdown table cell or list item: markup characters are escaped and line breaks flattened."""
+    return _MD_SPECIAL.sub(r"\\\1", " ".join(str(value).splitlines()))
+
+
+def _md_table(headers: list[str], rows: list[list[object]]) -> list[str]:
+    lines = ["| " + " | ".join(headers) + " |", "| " + " | ".join("---" for _ in headers) + " |"]
+    lines += ["| " + " | ".join(_md(v) for v in row) + " |" for row in rows]
+    return lines
+
+
+def _md_list(items: list[object]) -> list[str]:
+    return [f"- {_md(item)}" for item in items] or ["None."]
+
+
+def markdown_report(df: pd.DataFrame, columns: list[str] | None = None, top: int | None = None) -> str:
+    """The same findings as report(), as Markdown: a heading per section, tables for per-column findings and lists for the rest."""
+    d = profile(df, columns, top)
+    rows, cols = d["rows"], d["columns"]
+    lines = ["# CSV profile", "",
+             f"{rows} row{'' if rows == 1 else 's'}, {cols} column{'' if cols == 1 else 's'}", "",
+             "## Data types", ""]
+    lines += _md_table(["Column", "Pandas type", "Kind", "Distinct values"],
+                       [[col, dt, d["column_types"][col]["kind"], d["column_types"][col]["distinct"]]
+                        for col, dt in d["dtypes"].items()])
+    lines += ["", "## Missing values", ""]
+    lines += _md_table(["Column", "Empty cells"], [[col, n] for col, n in d["missing"].items()]) if d["missing"] else ["None."]
+    lines += ["", "## Duplicates", "",
+              f"- Duplicate rows: {d['duplicate_rows']}",
+              f"- Duplicate column names: {', '.join(_md(c) for c in d['duplicate_columns']) or 'none'}",
+              "", "## Constant columns", ""]
+    lines += _md_list(d["constant_columns"])
+    lines += ["", "## Outliers (1.5 x IQR)", ""]
+    lines += _md_table(["Column", "Outliers"], [[col, n] for col, n in d["outliers"].items()]) if d["outliers"] else ["None."]
+    return "\n".join(lines) + "\n"
+
+
+def profile(df: pd.DataFrame, columns: list[str] | None = None, top: int | None = None) -> dict[str, Any]:
     """The same findings as report(), as a dict of plain Python types (JSON-serialisable)."""
     dups = duplicate_columns(df)
     df = _pick(df, columns)
@@ -173,8 +221,7 @@ def profile(df, columns=None, top=None):
     }
 
 
-def _positive_int(s):
-    import argparse
+def _positive_int(s: str) -> int:
     try:
         n = int(s)
     except ValueError:
@@ -184,21 +231,29 @@ def _positive_int(s):
     return n
 
 
-def main(argv=None):
+def main(argv: list[str] | None = None) -> int:
     """Command-line entry point (the `csv-profiler` console script, or `python csv_profiler.py`)."""
-    import argparse
-    import json
-    sys.stdout.reconfigure(errors="backslashreplace")  # a header the console code page cannot encode must not crash the text report
+    # a header the console code page cannot encode must not crash the text report
+    reconfigure = getattr(sys.stdout, "reconfigure", None)
+    if reconfigure is not None:
+        reconfigure(errors="backslashreplace")
 
     ap = argparse.ArgumentParser(description="Profile a CSV file: missing values, duplicates, outliers.")
     ap.add_argument("file")
     ap.add_argument("--sep", default=",", help="column separator, e.g. ';' or $'\\t'")
     ap.add_argument("--encoding", default="utf-8", help="file encoding, e.g. latin-1 or cp1252")
-    ap.add_argument("--json", action="store_true", help="output JSON instead of text report")
+    ap.add_argument("--format", choices=["text", "markdown", "json"], default=None,
+                    help="report format: text (the default), markdown (tables, for docs or issues) or json")
+    ap.add_argument("--json", action="store_true", help="same as --format json")
     ap.add_argument("--columns", help="comma-separated columns to profile")
     ap.add_argument("--top", type=_positive_int, default=None, metavar="N", help="list at most N columns in each report section")
     ap.add_argument("--strict", action="store_true", help="exit with status 1 if any missing values, duplicate rows or outliers are found (for CI)")
     args = ap.parse_args(argv)
+    if args.json:
+        if args.format not in (None, "json"):
+            ap.error(f"--json cannot be combined with --format {args.format}")
+        args.format = "json"
+    fmt = args.format or "text"
     wanted = [c for c in (args.columns or "").split(",") if c.strip()]
     if args.sep == "\\t":  # a typed backslash-t means a tab
         args.sep = "\t"
@@ -210,8 +265,10 @@ def main(argv=None):
         sys.exit(f"cannot read {args.file}: {e}")
     # a name matches the header exactly ("  ID " stays as written), else with the spaces around it trimmed ("a, b")
     cols = [c if c in df.columns else c.strip() for c in wanted] or None
-    if args.json:
+    if fmt == "json":
         print(json.dumps(profile(df, cols, args.top), indent=2))
+    elif fmt == "markdown":
+        print(markdown_report(df, cols, args.top))
     else:
         print(report(df, cols, args.top))
     if args.strict:
