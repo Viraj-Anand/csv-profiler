@@ -214,6 +214,9 @@ def _iso_dates(vals: pd.Series) -> bool:
     return bool(text.str.fullmatch(_ISO_DATE).all() and pd.to_datetime(text, format="ISO8601", errors="coerce", utc=True).notna().all())
 
 
+_BOOL_SPELLINGS = {"True", "TRUE", "true", "False", "FALSE", "false"}  # the spellings pandas reads as yes/no
+
+
 def column_types(df: pd.DataFrame) -> dict[Hashable, tuple[str, int]]:
     """Per column, a plain kind (number, yes/no, date, text or empty when it has no values) and how many distinct non-blank values it holds."""
     out = {}
@@ -223,7 +226,8 @@ def column_types(df: pd.DataFrame) -> dict[Hashable, tuple[str, int]]:
         vals = vals[vals.astype(str).str.strip() != ""]
         if not len(vals):  # an all-blank column is read as float64 NaN; it is not a number column
             kind = "empty"
-        elif pd.api.types.is_bool_dtype(s) or vals.map(pd.api.types.is_bool).all():  # blanks make it object dtype
+        elif (pd.api.types.is_bool_dtype(s) or vals.map(pd.api.types.is_bool).all()  # blanks make it object dtype
+              or vals.isin(_BOOL_SPELLINGS).all()):  # a cell of only spaces stops pandas making it bool; the text is still yes/no
             kind = "yes/no"
         elif pd.api.types.is_numeric_dtype(s):
             kind = "number"
