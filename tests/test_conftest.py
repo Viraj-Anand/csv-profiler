@@ -18,6 +18,9 @@ def test_missing_pandas_stops_pytest_with_one_clear_message(tmp_path):
 
     env = dict(os.environ)
     env["PYTHONPATH"] = str(blocker)
+    # The child run needs no plugins. Without this, a broken third-party pytest plugin in the
+    # interpreter (one whose module is missing) stops the child before the conftest guard runs.
+    env["PYTEST_DISABLE_PLUGIN_AUTOLOAD"] = "1"
     result = subprocess.run(
         [sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", str(tmp_path)],
         cwd=tmp_path,

@@ -388,7 +388,8 @@ def main(argv: list[str] | None = None) -> int:
     if len(args.decimal) != 1:  # pandas accepts exactly one decimal character
         ap.error(f"--decimal must be a single character, got {args.decimal!r}")
     if args.decimal == args.sep:  # "1,5" cannot be split into fields and read as a number at the same time
-        ap.error("--decimal and --sep must be different characters")
+        hint = ' (European files use ";" as the separator: add --sep ";")' if args.decimal == "," else ""
+        ap.error("--decimal and --sep must be different characters" + hint)
     if os.path.isdir(args.file):  # on Windows, opening a folder fails with "Permission denied"; say what is wrong
         sys.exit(f"cannot read {args.file}: it is a folder, not a CSV file")
     if not os.path.exists(args.file):  # otherwise the OSError text is "[Errno 2] No such file or directory: ..."

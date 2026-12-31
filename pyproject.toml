@@ -21,3 +21,9 @@ csv-profiler = "csv_profiler:main"
 
 [tool.setuptools]
 py-modules = ["csv_profiler"]
+
+[tool.pytest.ini_options]
+# A broken third-party pytest plugin in the interpreter (here: libvcs, whose module is missing) stops pytest
+# before any test runs. This project uses no libvcs fixtures, so block that plugin by name; the conftest
+# still reports a missing pandas clearly.
+addopts = ["-p", "no:libvcs"]

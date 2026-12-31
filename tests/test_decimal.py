@@ -60,3 +60,12 @@ def test_decimal_same_as_separator_is_rejected_not_silently_misread(tmp_path):
     assert "--decimal and --sep must be different characters" in r.stderr
     assert "Traceback" not in r.stderr
 
+
+
+def test_decimal_comma_with_default_separator_suggests_semicolon(tmp_path):
+    f = _write(tmp_path, "a;b\n1,5;2\n")
+    r = subprocess.run([sys.executable, str(Path(p.__file__)), str(f), "--decimal", ","],
+                       capture_output=True, text=True)
+    assert r.returncode == 2
+    assert '--sep ";"' in r.stderr
+    assert "Traceback" not in r.stderr
