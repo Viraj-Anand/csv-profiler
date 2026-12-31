@@ -1,6 +1,7 @@
 """Look at a CSV file and report missing values, duplicate rows and outliers."""
 import argparse
 import csv
+import io
 import json
 import os
 import re
@@ -50,12 +51,17 @@ def _spaces_as_blank(df: pd.DataFrame) -> pd.DataFrame:
     return df
 
 
+def _is_blank_row(row: list[str]) -> bool:
+    """An empty line, or one holding only spaces or tabs. pandas skips both, so they are not rows here either."""
+    return not row or (len(row) == 1 and not row[0].strip())
+
+
 def _field_counts(path: Source, sep: str, encoding: str) -> list[int]:
     """Number of fields on each non-blank line, header line first. Quoted separators count as one field for a one-character separator; a longer separator is split literally."""
     with open(path, encoding=encoding, newline="") as f:
         if len(sep) == 1:
-            return [len(row) for row in csv.reader(f, delimiter=sep) if row]
-        return [len(line.split(sep)) for line in f if line.strip("\r\n")]
+            return [len(row) for row in csv.reader(f, delimiter=sep) if not _is_blank_row(row)]
+        return [len(line.split(sep)) for line in f if line.strip()]
 
 
 def _wrong_width_rows(path: Source, sep: str, encoding: str) -> int:
@@ -66,14 +72,55 @@ def _wrong_width_rows(path: Source, sep: str, encoding: str) -> int:
     return sum(1 for n in counts[1:] if n != counts[0])
 
 
+def _without_long_rows(path: Source, sep: str, encoding: str) -> io.StringIO:
+    """The file's text with blank lines and every data row wider than the header left out. pandas keeps a long row
+    when it is the first data row (its extra fields are cut off), so such rows are removed here, before pandas reads."""
+    buf = io.StringIO()
+    width = None  # header width, set by the first non-blank line
+    if len(sep) == 1:
+        writer = csv.writer(buf, delimiter=sep, lineterminator="\n")
+        with open(path, encoding=encoding, newline="") as f:
+            for row in csv.reader(f, delimiter=sep):
+                if _is_blank_row(row):
+                    continue
+                if width is None:
+                    row[0] = row[0].lstrip("﻿")  # a byte-order mark is not part of the first header name
+                    width = len(row)
+                elif len(row) > width:
+                    if any(cell.strip() for cell in row[width:]):
+                        continue  # real data beyond the header: left out
+                    row = row[:width]  # only empty trailing fields, as in "ann,1," under a two-column header: kept
+                writer.writerow(row)
+    else:
+        with open(path, encoding=encoding, newline="") as f:
+            for line in f:
+                if not line.strip():
+                    continue
+                fields = line.rstrip("\r\n").split(sep)
+                if width is None:
+                    width = len(fields)
+                    fields[0] = fields[0].lstrip("﻿")
+                elif len(fields) > width:
+                    if any(cell.strip() for cell in fields[width:]):
+                        continue
+                    fields = fields[:width]
+                buf.write(sep.join(fields) + "\n")
+    buf.seek(0)
+    return buf
+
+
 def load(path: Source, sep: str = ",", encoding: str = "utf-8", decimal: str = ".") -> pd.DataFrame:
+    counts = _field_counts(path, sep, encoding)
+    source: Source | io.StringIO = path
+    if counts and max(counts[1:], default=0) > counts[0]:
+        source = _without_long_rows(path, sep, encoding)
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", pd.errors.ParserWarning)  # a long row is counted and reported below, not only warned about
         # index_col=False: a row with an extra trailing field must not turn the first column into the index.
         # on_bad_lines="skip": a row with more fields than the header is left out (pandas otherwise raises
-        # ParserError when the bad row is not the first one); _wrong_width_rows counts it.
+        # ParserError when the bad row is not the first one); _without_long_rows removes long rows first, so this is a backstop.
         # decimal: "," reads "1,5" as the number 1.5 (European files); otherwise such a column is text.
-        df = pd.read_csv(path, encoding=encoding, index_col=False, on_bad_lines="skip", decimal=decimal, **_sep_args(sep))
+        df = pd.read_csv(source, encoding=encoding, index_col=False, on_bad_lines="skip", decimal=decimal, **_sep_args(sep))
     df = _spaces_as_blank(df)
     df.attrs["duplicate_columns"] = _repeated(_header_names(path, sep, encoding))
     df.attrs["wrong_width_rows"] = _wrong_width_rows(path, sep, encoding)
@@ -304,6 +351,8 @@ def main(argv: list[str] | None = None) -> int:
         args.sep = "\t"
     if args.sep == "":  # pandas rejects an empty separator with a confusing ValueError; say so up front
         ap.error("--sep must not be empty")
+    if "\n" in args.sep or "\r" in args.sep:  # pandas refuses a line terminator as separator; say so in plain words
+        ap.error("--sep must not be a line break (\\n or \\r)")
     if len(args.decimal) != 1:  # pandas accepts exactly one decimal character
         ap.error(f"--decimal must be a single character, got {args.decimal!r}")
     if args.decimal == args.sep:  # "1,5" cannot be split into fields and read as a number at the same time
@@ -319,8 +368,16 @@ def main(argv: list[str] | None = None) -> int:
                  "e.g. cp1252 for a file saved by Excel on Windows, or latin-1.")
     except pd.errors.EmptyDataError:  # a ValueError, so it must come before the generic one: no text, or no header line
         sys.exit(f"cannot read {args.file}: the file is empty or has no header row")
+    except pd.errors.ParserError as e:  # a ValueError: pandas' own wording is "Error tokenizing data. C error: ..."
+        if "EOF inside string" in str(e):  # a quote mark opens a field that is never closed
+            sys.exit(f"cannot read {args.file}: a quoted field is never closed. Look for a \" that has no matching \" after it.")
+        sys.exit(f"cannot read {args.file}: {e}")
     except (OSError, ValueError, LookupError) as e:  # ValueError: malformed; LookupError: unknown encoding name
         sys.exit(f"cannot read {args.file}: {e}")
+    if args.sep == "," and len(df.columns) == 1 and any(ch in str(df.columns[0]) for ch in ";\t"):
+        # a semicolon or tab file read with the default comma gives one column; say so on stderr (stdout may be JSON)
+        print("hint: the file has one column, but its header contains ';' or a tab. "
+              "If the file is separated by those, add --sep ';' (or --sep \"\\t\").", file=sys.stderr)
     # a name matches the header exactly ("  ID " stays as written), else with the spaces around it trimmed ("a, b")
     cols = [c if c in df.columns else c.strip() for c in wanted] or None
     if fmt == "json":

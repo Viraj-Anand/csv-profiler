@@ -46,6 +46,30 @@ def test_long_row_in_middle_is_skipped_not_fatal(tmp_path):
     assert df["a"].tolist() == [1, 6]
 
 
+def test_long_first_data_row_is_skipped(tmp_path):
+    # pandas keeps a long row when it is the first data row and cuts off its extra field; it must be left out
+    p = write(tmp_path, "a,b\n1,2,3\n4,5\n")
+    df = csv_profiler.load(p)
+    assert df["a"].tolist() == [4]
+    assert df["b"].tolist() == [5]
+    assert csv_profiler.wrong_width_rows(df) == 1
+
+
+def test_long_first_data_row_multi_character_separator(tmp_path):
+    p = write(tmp_path, "a||b\n1||2||3\n4||5\n")
+    df = csv_profiler.load(p, sep="||")
+    assert df["a"].tolist() == [4]
+    assert csv_profiler.wrong_width_rows(df) == 1
+
+
+def test_long_first_row_with_quoted_separator_is_skipped(tmp_path):
+    # the quoted comma is one field, so the first row is not long and must be kept
+    p = write(tmp_path, 'a,b\n"x, y",2\n3,4,5\n6,7\n')
+    df = csv_profiler.load(p)
+    assert df["a"].tolist() == ["x, y", "6"]  # the column holds text, so 6 is text too
+    assert csv_profiler.wrong_width_rows(df) == 1
+
+
 def test_short_row_is_counted(tmp_path):
     p = write(tmp_path, "a,b,c\n1,2,3\n4,5\n")
     assert csv_profiler.wrong_width_rows(csv_profiler.load(p)) == 1
@@ -60,6 +84,28 @@ def test_quoted_comma_is_one_field(tmp_path):
 def test_blank_lines_are_not_counted(tmp_path):
     p = write(tmp_path, "a,b\n1,2\n\n3,4\n")
     assert csv_profiler.wrong_width_rows(csv_profiler.load(p)) == 0
+
+
+@pytest.mark.parametrize("blank", ["   ", "\t", " \t "])
+def test_whitespace_only_line_is_not_a_row(tmp_path, blank):
+    # pandas skips a line of spaces or tabs; it must not be reported as a row of the wrong width
+    p = write(tmp_path, f"a,b\n1,2\n{blank}\n3,4\n")
+    df = csv_profiler.load(p)
+    assert len(df) == 2
+    assert csv_profiler.wrong_width_rows(df) == 0
+
+
+def test_whitespace_only_line_multi_character_separator(tmp_path):
+    p = write(tmp_path, "a||b\n1||2\n   \n3||4\n")
+    df = csv_profiler.load(p, sep="||")
+    assert len(df) == 2
+    assert csv_profiler.wrong_width_rows(df) == 0
+
+
+def test_strict_passes_with_trailing_whitespace_line(tmp_path):
+    # a trailing line of spaces is common in exported files and must not fail a CI gate
+    p = write(tmp_path, "a,b\n1,2\n3,4\n5,6\n7,8\n   \n")
+    assert run(p, "--strict").returncode == 0
 
 
 def test_multi_character_separator(tmp_path):

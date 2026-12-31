@@ -28,6 +28,16 @@ def test_empty_file_says_it_has_no_header_row(tmp_path):
     assert "No columns to parse" not in r.stderr and "Traceback" not in r.stderr
 
 
+def test_line_break_separator_is_rejected_in_plain_words(tmp_path):
+    f = tmp_path / "ok.csv"
+    f.write_text("a,b\n1,2\n")
+    for sep in ("\n", "\r"):
+        r = run(f, "--sep", sep)
+        assert r.returncode == 2, sep
+        assert "--sep must not be a line break" in r.stderr
+        assert "line terminator" not in r.stderr and "Traceback" not in r.stderr
+
+
 def test_blank_only_file_says_it_has_no_header_row(tmp_path):
     f = tmp_path / "blank.csv"
     f.write_text("\n\n   \n")
@@ -35,3 +45,12 @@ def test_blank_only_file_says_it_has_no_header_row(tmp_path):
     assert r.returncode == 1
     assert r.stderr == f"cannot read {f}: the file is empty or has no header row\n"
     assert "Traceback" not in r.stderr
+
+
+def test_unclosed_quote_says_the_quoted_field_is_never_closed(tmp_path):
+    f = tmp_path / "unclosed.csv"
+    f.write_text('a,b\n1,"x\n2,3\n4,5\n')
+    r = run(f)
+    assert r.returncode == 1
+    assert r.stderr.startswith(f"cannot read {f}: a quoted field is never closed.")
+    assert "C error" not in r.stderr and "Traceback" not in r.stderr
