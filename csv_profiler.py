@@ -1,6 +1,7 @@
 """Look at a CSV file and report missing values, duplicate rows and outliers."""
 import argparse
 import csv
+import difflib
 import io
 import json
 import os
@@ -56,8 +57,14 @@ def _is_blank_row(row: list[str]) -> bool:
     return not row or (len(row) == 1 and not row[0].strip())
 
 
+def _allow_long_fields() -> None:
+    """csv rejects a field over 128 KiB by default ("field larger than field limit"), which would crash on a valid file with a long text cell. Raise the limit to the largest C long (csv takes a C long, 32 bits on Windows)."""
+    csv.field_size_limit(max(csv.field_size_limit(), 2**31 - 1))
+
+
 def _field_counts(path: Source, sep: str, encoding: str) -> list[int]:
     """Number of fields on each non-blank line, header line first. Quoted separators count as one field for a one-character separator; a longer separator is split literally."""
+    _allow_long_fields()
     with open(path, encoding=encoding, newline="") as f:
         if len(sep) == 1:
             return [len(row) for row in csv.reader(f, delimiter=sep) if not _is_blank_row(row)]
@@ -77,6 +84,7 @@ def _without_long_rows(path: Source, sep: str, encoding: str) -> io.StringIO:
     when it is the first data row (its extra fields are cut off), so such rows are removed here, before pandas reads."""
     buf = io.StringIO()
     width = None  # header width, set by the first non-blank line
+    _allow_long_fields()
     if len(sep) == 1:
         writer = csv.writer(buf, delimiter=sep, lineterminator="\n")
         with open(path, encoding=encoding, newline="") as f:
@@ -216,12 +224,23 @@ def column_types(df: pd.DataFrame) -> dict[Hashable, tuple[str, int]]:
     return out
 
 
+def _unknown_columns_message(bad: list[str], df: pd.DataFrame) -> str:
+    """Names the unknown columns, suggests the closest real name for each, and lists the file's columns so a typo is easy to fix."""
+    names = [str(c) for c in df.columns]
+    parts = []
+    for name in bad:
+        close = difflib.get_close_matches(name, names, n=1)
+        parts.append(f"{name!r} (did you mean {close[0]!r}?)" if close else repr(name))
+    listing = ", ".join(names) if names else "none"
+    return f"unknown column(s): {', '.join(parts)}. Columns in this file: {listing}"
+
+
 def _pick(df: pd.DataFrame, columns: list[str] | None) -> pd.DataFrame:
     if columns is None:
         return df
     bad = [c for c in columns if c not in df.columns]
     if bad:
-        raise SystemExit(f"unknown column(s): {', '.join(bad)}")
+        raise SystemExit(_unknown_columns_message(bad, df))
     return df[list(dict.fromkeys(columns))]  # a name asked for twice is still one column
 
 
@@ -372,7 +391,7 @@ def main(argv: list[str] | None = None) -> int:
         if "EOF inside string" in str(e):  # a quote mark opens a field that is never closed
             sys.exit(f"cannot read {args.file}: a quoted field is never closed. Look for a \" that has no matching \" after it.")
         sys.exit(f"cannot read {args.file}: {e}")
-    except (OSError, ValueError, LookupError) as e:  # ValueError: malformed; LookupError: unknown encoding name
+    except (OSError, ValueError, LookupError, csv.Error) as e:  # ValueError: malformed; LookupError: unknown encoding name; csv.Error: a line csv cannot split
         sys.exit(f"cannot read {args.file}: {e}")
     if args.sep == "," and len(df.columns) == 1 and any(ch in str(df.columns[0]) for ch in ";\t"):
         # a semicolon or tab file read with the default comma gives one column; say so on stderr (stdout may be JSON)

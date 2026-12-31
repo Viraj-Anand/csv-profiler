@@ -84,8 +84,18 @@ python -m pytest -q
 
 Use `python -m pip` and `python -m pytest` so both run from the same interpreter. If pytest fails with `ModuleNotFoundError: No module named 'pandas'`, the Python that runs pytest does not have the dependencies; install them into that interpreter (`python -m pip install -r requirements.txt`) and run again.
 
+To keep the tests away from other packages installed globally (a broken pytest plugin in another package can stop pytest before any test runs), use a project virtual environment:
+
+```
+python -m venv .venv
+.venv\Scripts\python -m pip install -r requirements.txt
+.venv\Scripts\python -m pytest -q
+```
+
+On macOS or Linux, use `.venv/bin/python` in place of `.venv\Scripts\python`. The `.venv/` folder is git-ignored.
+
 The tests pass on pandas 2.3 and pandas 3.1 (Python 3.11). CI installs the latest pandas, so a new pandas release is the first thing to check if a test starts failing.
 
 ## Limits
 
-A missing or empty file, a folder given as the file, or no argument, prints a one-line error instead of a traceback. Outliers are checked per column with a simple rule, so a skewed column can show false positives. Only numeric columns are checked, and the whole file is loaded into memory.
+A missing or empty file, a folder given as the file, or no argument, prints a one-line error instead of a traceback. Outliers are checked per column with a simple rule, so a skewed column can show false positives. Only numeric columns are checked, and the whole file is loaded into memory. A quoted cell can be any length; the profiler raises csv's default 128 KiB per-field limit so long text cells do not fail.

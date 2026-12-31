@@ -154,6 +154,27 @@ def test_columns_subset_and_unknown():
         p.profile(df, ["a", "zz"])
 
 
+def test_unknown_column_error_suggests_the_close_name_and_lists_the_file_columns():
+    df = pd.DataFrame({"customer_name": ["a"], "age": [1]})
+    with pytest.raises(SystemExit) as e:
+        p.profile(df, ["custmer_name", "zzz"])
+    msg = str(e.value)
+    assert msg.startswith("unknown column(s): 'custmer_name' (did you mean 'customer_name'?), 'zzz'.")
+    assert "Columns in this file: customer_name, age" in msg
+
+
+def test_cli_unknown_column_is_one_plain_line_with_the_file_columns(tmp_path):
+    import subprocess
+    f = tmp_path / "c.csv"
+    f.write_text("id,name\n1,ann\n")
+    r = subprocess.run([sys.executable, str(Path(p.__file__)), str(f), "--columns", "nmae"],
+                       capture_output=True, text=True)
+    assert r.returncode == 1
+    assert r.stderr == ("unknown column(s): 'nmae' (did you mean 'name'?). "
+                        "Columns in this file: id, name\n")
+    assert "Traceback" not in r.stderr
+
+
 def test_whitespace_only_cells_count_as_missing():
     df = pd.DataFrame({"a": ["x", "  ", ""], "b": [1, 2, 3]})
     assert p.missing_values(df).to_dict() == {"a": 2}
