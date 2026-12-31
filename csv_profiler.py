@@ -32,6 +32,12 @@ def _header_names(path: Source, sep: str, encoding: str) -> list[str]:
     return [v for v in first.iloc[0].tolist() if v.strip() != ""]  # blank or whitespace-only header cells are not names
 
 
+def _blank_header_positions(path: Source, sep: str, encoding: str) -> list[int]:
+    """Positions of the blank header cells, counted from the first column. A trailing comma in the header makes one."""
+    first = pd.read_csv(path, encoding=encoding, header=None, nrows=1, dtype=str, keep_default_na=False, **_sep_args(sep))
+    return [i for i, v in enumerate(first.iloc[0].tolist()) if v.strip() == ""]
+
+
 def _repeated(names: list[str]) -> list[str]:
     counts = Counter(names)
     return [n for n in dict.fromkeys(names) if counts[n] > 1]
@@ -130,6 +136,11 @@ def load(path: Source, sep: str = ",", encoding: str = "utf-8", decimal: str = "
         # decimal: "," reads "1,5" as the number 1.5 (European files); otherwise such a column is text.
         df = pd.read_csv(source, encoding=encoding, index_col=False, on_bad_lines="skip", decimal=decimal, **_sep_args(sep))
     df = _spaces_as_blank(df)
+    # A blank header cell with no data under it is a stray column (e.g. a trailing comma in the header), not a field:
+    # drop it so it is not reported as an all-missing column or counted by --strict. Blank headers with data are kept.
+    stray = [i for i in _blank_header_positions(path, sep, encoding) if i < df.shape[1] and df.iloc[:, i].isna().all()]
+    if stray:
+        df = df.iloc[:, [i for i in range(df.shape[1]) if i not in stray]]
     df.attrs["duplicate_columns"] = _repeated(_header_names(path, sep, encoding))
     df.attrs["wrong_width_rows"] = _wrong_width_rows(path, sep, encoding)
     return df
@@ -366,6 +377,8 @@ def main(argv: list[str] | None = None) -> int:
         args.format = "json"
     fmt = args.format or "text"
     wanted = [c for c in (args.columns or "").split(",") if c.strip()]
+    if args.columns is not None and not wanted:  # "--columns ','" or "--columns ''" would otherwise profile every column silently
+        ap.error("--columns must name at least one column, e.g. --columns id,name")
     if args.sep == "\\t":  # a typed backslash-t means a tab
         args.sep = "\t"
     if args.sep == "":  # pandas rejects an empty separator with a confusing ValueError; say so up front

@@ -47,6 +47,16 @@ def test_blank_only_file_says_it_has_no_header_row(tmp_path):
     assert "Traceback" not in r.stderr
 
 
+def test_columns_with_no_names_is_an_error_not_a_silent_full_report(tmp_path):
+    f = tmp_path / "ok.csv"
+    f.write_text("a,b\n1,2\n")
+    for value in ("", ",", " , "):
+        r = run(f, "--columns", value)
+        assert r.returncode == 2, repr(value)
+        assert "--columns must name at least one column" in r.stderr
+        assert r.stdout == "", repr(value)
+
+
 def test_unclosed_quote_says_the_quoted_field_is_never_closed(tmp_path):
     f = tmp_path / "unclosed.csv"
     f.write_text('a,b\n1,"x\n2,3\n4,5\n')
