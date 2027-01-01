@@ -1,0 +1,44 @@
+"""A quoted field may hold a longer-than-one-character separator; such a row must be read whole, not split or dropped."""
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+import csv_profiler  # noqa: E402
+
+
+def write(tmp_path, text, name="f.csv"):
+    p = tmp_path / name
+    p.write_text(text, encoding="utf-8", newline="")
+    return p
+
+
+def test_quoted_field_containing_multichar_separator_is_kept_whole(tmp_path):
+    p = write(tmp_path, 'id||note\n1||"a||b"\n2||c\n')
+    df = csv_profiler.load(p, sep="||")
+    assert list(df["note"]) == ["a||b", "c"]
+    assert csv_profiler.wrong_width_rows(df) == 0
+
+
+def test_quoted_header_name_with_multichar_separator_is_one_name(tmp_path):
+    # The header names "a||b" twice. Split on every "||" it would read as "a and b" and report a false duplicate.
+    p = write(tmp_path, '"a||b"||"a||b"\n1||2\n')
+    df = csv_profiler.load(p, sep="||")
+    assert list(df.columns) == ["a||b", "a||b.1"]
+    assert csv_profiler.duplicate_columns(df) == ["a||b"]
+
+
+def test_quoted_field_spanning_lines_with_multichar_separator_is_one_row(tmp_path):
+    # The quoted "x||<newline>y" runs over two lines. Read line by line, the "||" on the first line would start a false row.
+    p = write(tmp_path, 'a||b\n"x||\ny"||1\n"z"||2\n')
+    df = csv_profiler.load(p, sep="||")
+    assert list(df["a"]) == ["x||\ny", "z"]
+    assert csv_profiler.wrong_width_rows(df) == 0
+
+
+def test_quoted_field_with_multichar_separator_and_long_row_is_still_dropped(tmp_path):
+    # The quoted row is the right width, so only the genuinely long row 3||4||5 is left out.
+    p = write(tmp_path, 'a||b\n"x||y"||2\n3||4||5\n')
+    df = csv_profiler.load(p, sep="||")
+    assert list(df["a"]) == ["x||y"]
+    assert csv_profiler.wrong_width_rows(df) == 1

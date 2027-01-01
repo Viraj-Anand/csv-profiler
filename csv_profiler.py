@@ -26,16 +26,42 @@ def _sep_args(sep: str) -> dict[str, Any]:
     return {"sep": sep}
 
 
+def _records(f: Iterable[str], sep: str) -> Iterable[list[str]]:
+    """The fields of each record in a file read with a longer separator, quote-aware. A line break inside double quotes
+    belongs to the field, so a record may span several lines, as csv reads it. Fields keep their quotes."""
+    pending = None  # the text of a record still inside an open quote
+    for line in f:
+        text = line.rstrip("\r\n")
+        pending = text if pending is None else pending + "\n" + text
+        if pending.count('"') % 2:  # an odd number of quote marks: the quoted field is not closed yet
+            continue
+        yield _split_fields(pending, sep)
+        pending = None
+    if pending is not None:  # a quote never closed: the rest of the file is that one record
+        yield _split_fields(pending, sep)
+
+
+def _header_cells(path: Source, sep: str, encoding: str) -> list[str]:
+    """The header row's cells as written in the file. A longer separator is split quote-aware, as in load(), so a quoted
+    name holding the separator stays one cell; otherwise pandas splits it in two."""
+    if len(sep) > 1:
+        with open(path, encoding=encoding, newline="") as f:
+            row = next((r for r in _records(f, sep) if not _is_blank_row(r)), [""])
+        cells = [_unquote(v) for v in row]
+        cells[0] = cells[0].lstrip("﻿")  # a byte-order mark is not part of the first header name
+        return cells
+    first = pd.read_csv(path, encoding=encoding, header=None, nrows=1, dtype=str, keep_default_na=False, **_sep_args(sep))
+    return first.iloc[0].tolist()
+
+
 def _header_names(path: Source, sep: str, encoding: str) -> list[str]:
     """The header names as written in the file. read_csv renames repeats (a, a.1), so read the first row again."""
-    first = pd.read_csv(path, encoding=encoding, header=None, nrows=1, dtype=str, keep_default_na=False, **_sep_args(sep))
-    return [v for v in first.iloc[0].tolist() if v.strip() != ""]  # blank or whitespace-only header cells are not names
+    return [v for v in _header_cells(path, sep, encoding) if v.strip() != ""]  # blank or whitespace-only header cells are not names
 
 
 def _blank_header_positions(path: Source, sep: str, encoding: str) -> list[int]:
     """Positions of the blank header cells, counted from the first column. A trailing comma in the header makes one."""
-    first = pd.read_csv(path, encoding=encoding, header=None, nrows=1, dtype=str, keep_default_na=False, **_sep_args(sep))
-    return [i for i, v in enumerate(first.iloc[0].tolist()) if v.strip() == ""]
+    return [i for i, v in enumerate(_header_cells(path, sep, encoding)) if v.strip() == ""]
 
 
 def _repeated(names: list[str]) -> list[str]:
@@ -68,13 +94,31 @@ def _allow_long_fields() -> None:
     csv.field_size_limit(max(csv.field_size_limit(), 2**31 - 1))
 
 
+def _split_fields(line: str, sep: str) -> list[str]:
+    """Split a line on a longer separator, leaving separators inside double quotes alone. Fields keep their quotes,
+    so joining them with sep gives the line back unchanged."""
+    fields, cur, quoted, i = [], [], False, 0
+    while i < len(line):
+        if line[i] == '"':
+            quoted = not quoted  # an escaped "" inside quotes toggles twice, so it stays inside
+        elif not quoted and line.startswith(sep, i):
+            fields.append("".join(cur))
+            cur = []
+            i += len(sep)
+            continue
+        cur.append(line[i])
+        i += 1
+    fields.append("".join(cur))
+    return fields
+
+
 def _field_counts(path: Source, sep: str, encoding: str) -> list[int]:
-    """Number of fields on each non-blank line, header line first. Quoted separators count as one field for a one-character separator; a longer separator is split literally."""
+    """Number of fields on each non-blank line, header line first. Quoted separators count as one field, for any separator."""
     _allow_long_fields()
     with open(path, encoding=encoding, newline="") as f:
         if len(sep) == 1:
             return [len(row) for row in csv.reader(f, delimiter=sep) if not _is_blank_row(row)]
-        return [len(line.split(sep)) for line in f if line.strip()]
+        return [len(row) for row in _records(f, sep) if not _is_blank_row(row)]
 
 
 def _wrong_width_rows(path: Source, sep: str, encoding: str) -> int:
@@ -85,40 +129,40 @@ def _wrong_width_rows(path: Source, sep: str, encoding: str) -> int:
     return sum(1 for n in counts[1:] if n != counts[0])
 
 
+UNIT_SEP = "\x1f"  # the separator a longer-than-one-character sep is rewritten to; pandas reads it with normal quoting
+
+
+def _unquote(field: str) -> str:
+    """A field wrapped in double quotes, with "" standing for one quote, as csv reads it."""
+    if len(field) >= 2 and field[0] == '"' and field[-1] == '"':
+        return field[1:-1].replace('""', '"')
+    return field
+
+
 def _without_long_rows(path: Source, sep: str, encoding: str) -> io.StringIO:
     """The file's text with blank lines and every data row wider than the header left out. pandas keeps a long row
-    when it is the first data row (its extra fields are cut off), so such rows are removed here, before pandas reads."""
+    when it is the first data row (its extra fields are cut off), so such rows are removed here, before pandas reads.
+    A longer separator is rewritten as UNIT_SEP, because pandas ignores quotes when the separator is a regex."""
     buf = io.StringIO()
     width = None  # header width, set by the first non-blank line
     _allow_long_fields()
-    if len(sep) == 1:
-        writer = csv.writer(buf, delimiter=sep, lineterminator="\n")
-        with open(path, encoding=encoding, newline="") as f:
-            for row in csv.reader(f, delimiter=sep):
-                if _is_blank_row(row):
-                    continue
-                if width is None:
-                    row[0] = row[0].lstrip("﻿")  # a byte-order mark is not part of the first header name
-                    width = len(row)
-                elif len(row) > width:
-                    if any(cell.strip() for cell in row[width:]):
-                        continue  # real data beyond the header: left out
-                    row = row[:width]  # only empty trailing fields, as in "ann,1," under a two-column header: kept
-                writer.writerow(row)
-    else:
-        with open(path, encoding=encoding, newline="") as f:
-            for line in f:
-                if not line.strip():
-                    continue
-                fields = line.rstrip("\r\n").split(sep)
-                if width is None:
-                    width = len(fields)
-                    fields[0] = fields[0].lstrip("﻿")
-                elif len(fields) > width:
-                    if any(cell.strip() for cell in fields[width:]):
-                        continue
-                    fields = fields[:width]
-                buf.write(sep.join(fields) + "\n")
+    writer = csv.writer(buf, delimiter=sep if len(sep) == 1 else UNIT_SEP, lineterminator="\n")
+    with open(path, encoding=encoding, newline="") as f:
+        if len(sep) == 1:
+            rows = csv.reader(f, delimiter=sep)
+        else:
+            rows = ([_unquote(field) for field in fields] for fields in _records(f, sep))
+        for row in rows:
+            if _is_blank_row(row):
+                continue
+            if width is None:
+                row[0] = row[0].lstrip("﻿")  # a byte-order mark is not part of the first header name
+                width = len(row)
+            elif len(row) > width:
+                if any(cell.strip() for cell in row[width:]):
+                    continue  # real data beyond the header: left out
+                row = row[:width]  # only empty trailing fields, as in "ann,1," under a two-column header: kept
+            writer.writerow(row)
     buf.seek(0)
     return buf
 
@@ -126,7 +170,10 @@ def _without_long_rows(path: Source, sep: str, encoding: str) -> io.StringIO:
 def load(path: Source, sep: str = ",", encoding: str = "utf-8", decimal: str = ".") -> pd.DataFrame:
     counts = _field_counts(path, sep, encoding)
     source: Source | io.StringIO = path
-    if counts and max(counts[1:], default=0) > counts[0]:
+    read_sep = sep
+    if len(sep) > 1:  # quoted fields may hold the separator, so always rewrite (see _without_long_rows)
+        source, read_sep = _without_long_rows(path, sep, encoding), UNIT_SEP
+    elif counts and max(counts[1:], default=0) > counts[0]:
         source = _without_long_rows(path, sep, encoding)
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", pd.errors.ParserWarning)  # a long row is counted and reported below, not only warned about
@@ -134,7 +181,7 @@ def load(path: Source, sep: str = ",", encoding: str = "utf-8", decimal: str = "
         # on_bad_lines="skip": a row with more fields than the header is left out (pandas otherwise raises
         # ParserError when the bad row is not the first one); _without_long_rows removes long rows first, so this is a backstop.
         # decimal: "," reads "1,5" as the number 1.5 (European files); otherwise such a column is text.
-        df = pd.read_csv(source, encoding=encoding, index_col=False, on_bad_lines="skip", decimal=decimal, **_sep_args(sep))
+        df = pd.read_csv(source, encoding=encoding, index_col=False, on_bad_lines="skip", decimal=decimal, **_sep_args(read_sep))
     df = _spaces_as_blank(df)
     # A blank header cell with no data under it is a stray column (e.g. a trailing comma in the header), not a field:
     # drop it so it is not reported as an all-missing column or counted by --strict. Blank headers with data are kept.
