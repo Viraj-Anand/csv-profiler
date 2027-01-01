@@ -30,15 +30,20 @@ def _records(f: Iterable[str], sep: str) -> Iterable[list[str]]:
     """The fields of each record in a file read with a longer separator, quote-aware. A line break inside double quotes
     belongs to the field, so a record may span several lines, as csv reads it. Fields keep their quotes."""
     pending = None  # the text of a record still inside an open quote
+    first = True
     for line in f:
         text = line.rstrip("\r\n")
+        if first:  # a byte-order mark would hide a leading quote from _scan, so the first field would not be read as quoted
+            text = text.lstrip("\ufeff")
+            first = False
         pending = text if pending is None else pending + "\n" + text
-        if pending.count('"') % 2:  # an odd number of quote marks: the quoted field is not closed yet
+        fields, open_quote = _scan(pending, sep)
+        if open_quote:  # the quoted field is not closed yet: the record goes on to the next line
             continue
-        yield _split_fields(pending, sep)
+        yield fields
         pending = None
     if pending is not None:  # a quote never closed: the rest of the file is that one record
-        yield _split_fields(pending, sep)
+        yield _scan(pending, sep)[0]
 
 
 def _header_cells(path: Source, sep: str, encoding: str) -> list[str]:
@@ -48,7 +53,7 @@ def _header_cells(path: Source, sep: str, encoding: str) -> list[str]:
         with open(path, encoding=encoding, newline="") as f:
             row = next((r for r in _records(f, sep) if not _is_blank_row(r)), [""])
         cells = [_unquote(v) for v in row]
-        cells[0] = cells[0].lstrip("﻿")  # a byte-order mark is not part of the first header name
+        cells[0] = cells[0].lstrip("\ufeff")  # a byte-order mark is not part of the first header name
         return cells
     first = pd.read_csv(path, encoding=encoding, header=None, nrows=1, dtype=str, keep_default_na=False, **_sep_args(sep))
     return first.iloc[0].tolist()
@@ -97,11 +102,25 @@ def _allow_long_fields() -> None:
 def _split_fields(line: str, sep: str) -> list[str]:
     """Split a line on a longer separator, leaving separators inside double quotes alone. Fields keep their quotes,
     so joining them with sep gives the line back unchanged."""
+    return _scan(line, sep)[0]
+
+
+def _scan(line: str, sep: str) -> tuple[list[str], bool]:
+    """The fields of a line, split as _split_fields does, and whether the line ends inside an open quoted field. As in csv,
+    a field is quoted only when its first character is a double quote: a quote mark later in a field (12" screen) is text,
+    so it must not open a quote that swallows the following rows."""
     fields, cur, quoted, i = [], [], False, 0
     while i < len(line):
-        if line[i] == '"':
-            quoted = not quoted  # an escaped "" inside quotes toggles twice, so it stays inside
-        elif not quoted and line.startswith(sep, i):
+        if quoted:
+            if line.startswith('""', i):  # an escaped "" inside quotes stays inside the field
+                cur.append('""')
+                i += 2
+                continue
+            if line[i] == '"':
+                quoted = False  # the closing quote
+        elif line[i] == '"' and not cur:  # a quote at the start of a field opens a quoted field
+            quoted = True
+        elif line.startswith(sep, i):
             fields.append("".join(cur))
             cur = []
             i += len(sep)
@@ -109,7 +128,7 @@ def _split_fields(line: str, sep: str) -> list[str]:
         cur.append(line[i])
         i += 1
     fields.append("".join(cur))
-    return fields
+    return fields, quoted
 
 
 def _field_counts(path: Source, sep: str, encoding: str) -> list[int]:
@@ -133,10 +152,21 @@ UNIT_SEP = "\x1f"  # the separator a longer-than-one-character sep is rewritten 
 
 
 def _unquote(field: str) -> str:
-    """A field wrapped in double quotes, with "" standing for one quote, as csv reads it."""
-    if len(field) >= 2 and field[0] == '"' and field[-1] == '"':
-        return field[1:-1].replace('""', '"')
-    return field
+    """A field as csv reads it: a leading quote opens it, "" stands for one quote, and the closing quote ends it.
+    Any text after the closing quote is kept as it is, so "a"b reads as ab."""
+    if not field.startswith('"'):
+        return field
+    out, i = [], 1
+    while i < len(field):
+        if field[i] == '"':
+            if field.startswith('""', i):
+                out.append('"')
+                i += 2
+                continue
+            return "".join(out) + field[i + 1:]  # the closing quote; the rest is plain text
+        out.append(field[i])
+        i += 1
+    return "".join(out)  # the quote was never closed
 
 
 def _without_long_rows(path: Source, sep: str, encoding: str) -> io.StringIO:
@@ -156,7 +186,7 @@ def _without_long_rows(path: Source, sep: str, encoding: str) -> io.StringIO:
             if _is_blank_row(row):
                 continue
             if width is None:
-                row[0] = row[0].lstrip("﻿")  # a byte-order mark is not part of the first header name
+                row[0] = row[0].lstrip("\ufeff")  # a byte-order mark is not part of the first header name
                 width = len(row)
             elif len(row) > width:
                 if any(cell.strip() for cell in row[width:]):

@@ -36,9 +36,35 @@ def test_quoted_field_spanning_lines_with_multichar_separator_is_one_row(tmp_pat
     assert csv_profiler.wrong_width_rows(df) == 0
 
 
+def test_stray_quote_inside_unquoted_field_does_not_swallow_following_rows(tmp_path):
+    # A " later in a field (12" screen) is plain text, as in csv. Counting it as an opening quote would merge every row after it.
+    p = write(tmp_path, 'item||size\nmonitor||12" screen\nlamp||3\ndesk||4\n')
+    df = csv_profiler.load(p, sep="||")
+    assert len(df) == 3
+    assert list(df["size"]) == ['12" screen', "3", "4"]
+    assert csv_profiler.wrong_width_rows(df) == 0
+
+
 def test_quoted_field_with_multichar_separator_and_long_row_is_still_dropped(tmp_path):
     # The quoted row is the right width, so only the genuinely long row 3||4||5 is left out.
     p = write(tmp_path, 'a||b\n"x||y"||2\n3||4||5\n')
     df = csv_profiler.load(p, sep="||")
     assert list(df["a"]) == ["x||y"]
     assert csv_profiler.wrong_width_rows(df) == 1
+
+
+def test_text_after_closing_quote_is_read_as_csv_reads_it(tmp_path):
+    # csv reads "a"b as ab and ""x as x. The multi-character path must give the same values as the single-character one.
+    p = write(tmp_path, 'k||v\n1||"a"b\n2||""x\n')
+    df = csv_profiler.load(p, sep="||")
+    assert list(df["v"]) == ["ab", "x"]
+
+
+def test_byte_order_mark_does_not_hide_a_quoted_first_name(tmp_path):
+    # Excel writes a UTF-8 byte-order mark first. It must not stop the leading quote from opening a quoted field,
+    # or the separator inside "a||b" splits the name in two and the quotes stay in the column name.
+    p = tmp_path / "f.csv"
+    p.write_bytes('\ufeff"a||b"||c\n1||2\n'.encode("utf-8"))
+    df = csv_profiler.load(p, sep="||")
+    assert list(df.columns) == ["a||b", "c"]
+    assert csv_profiler.wrong_width_rows(df) == 0
