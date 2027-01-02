@@ -140,12 +140,35 @@ def _field_counts(path: Source, sep: str, encoding: str) -> list[int]:
         return [len(row) for row in _records(f, sep) if not _is_blank_row(row)]
 
 
+def _strip_trailing_blanks(cells: list[str]) -> list[str]:
+    """The cells up to the last one that is not blank."""
+    end = len(cells)
+    while end and not cells[end - 1].strip():
+        end -= 1
+    return cells[:end]
+
+
 def _wrong_width_rows(path: Source, sep: str, encoding: str) -> int:
-    """Data rows with a different number of fields from the header. pandas silently drops the extra fields of a long row and fills a short row with blanks."""
-    counts = _field_counts(path, sep, encoding)
-    if not counts:
-        return 0
-    return sum(1 for n in counts[1:] if n != counts[0])
+    """Data rows with a different number of fields from the header. pandas silently drops the extra fields of a long row and fills a short row with blanks.
+    A row wider than the header whose extra fields are all empty (as in "1,2,") loses nothing, so it is not counted."""
+    _allow_long_fields()
+    width = None
+    slack = 0  # trailing blank header cells (from a trailing comma): load() drops them when no row fills them, so short rows may lack them
+    count = 0
+    with open(path, encoding=encoding, newline="") as f:
+        if len(sep) == 1:
+            rows = csv.reader(f, delimiter=sep)
+        else:
+            rows = ([_unquote(field) for field in fields] for fields in _records(f, sep))
+        for row in rows:
+            if _is_blank_row(row):
+                continue
+            if width is None:
+                width = len(row)
+                slack = len(row) - len(_strip_trailing_blanks(row))
+            elif len(row) < width - slack or (len(row) > width and any(cell.strip() for cell in row[width:])):
+                count += 1
+    return count
 
 
 UNIT_SEP = "\x1f"  # the separator a longer-than-one-character sep is rewritten to; pandas reads it with normal quoting

@@ -70,9 +70,44 @@ def test_long_first_row_with_quoted_separator_is_skipped(tmp_path):
     assert csv_profiler.wrong_width_rows(df) == 1
 
 
+def test_trailing_empty_field_is_kept_and_not_counted(tmp_path):
+    # "1,2," has an empty extra field: load() keeps the row, so nothing is lost and it is not a wrong-width row
+    p = write(tmp_path, "a,b\n1,2,\n3,4\n")
+    df = csv_profiler.load(p)
+    assert df["a"].tolist() == [1, 3]
+    assert csv_profiler.wrong_width_rows(df) == 0
+
+
+def test_trailing_empty_field_multi_character_separator(tmp_path):
+    p = write(tmp_path, 'a||b\n1||2||""\n3||4\n')
+    df = csv_profiler.load(p, sep="||")
+    assert df["a"].tolist() == [1, 3]
+    assert csv_profiler.wrong_width_rows(df) == 0
+
+
 def test_short_row_is_counted(tmp_path):
     p = write(tmp_path, "a,b,c\n1,2,3\n4,5\n")
     assert csv_profiler.wrong_width_rows(csv_profiler.load(p)) == 1
+
+
+def test_rows_without_trailing_comma_are_not_counted_under_stray_header(tmp_path):
+    # "id,name," has a stray blank column that load() drops, so rows of two fields are correct
+    p = write(tmp_path, "id,name,\n1,a\n2,b\n")
+    df = csv_profiler.load(p)
+    assert list(df.columns) == ["id", "name"]
+    assert csv_profiler.wrong_width_rows(df) == 0
+
+
+def test_really_short_row_under_stray_header_is_counted(tmp_path):
+    p = write(tmp_path, "id,name,\n1\n2,b\n")
+    assert csv_profiler.wrong_width_rows(csv_profiler.load(p)) == 1
+
+
+def test_trailing_comma_header_multi_character_separator(tmp_path):
+    p = write(tmp_path, "id||name||\n1||a\n2||b\n")
+    df = csv_profiler.load(p, sep="||")
+    assert list(df.columns) == ["id", "name"]
+    assert csv_profiler.wrong_width_rows(df) == 0
 
 
 def test_quoted_comma_is_one_field(tmp_path):
