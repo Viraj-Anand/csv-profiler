@@ -2,6 +2,9 @@
 import sys
 from pathlib import Path
 
+import pandas as pd
+import pytest
+
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 import csv_profiler  # noqa: E402
@@ -36,6 +39,13 @@ def test_quoted_field_spanning_lines_with_multichar_separator_is_one_row(tmp_pat
     assert csv_profiler.wrong_width_rows(df) == 0
 
 
+def test_crlf_inside_quoted_field_keeps_crlf_like_single_char_separator(tmp_path):
+    # A CRLF inside a quoted field is part of the value. The "||" path must keep it as CRLF, as the ";" path does.
+    multi = write(tmp_path, 'a||b\r\n"x\r\ny"||1\r\n', name="multi.csv")
+    single = write(tmp_path, 'a;b\r\n"x\r\ny";1\r\n', name="single.csv")
+    assert list(csv_profiler.load(multi, sep="||")["a"]) == list(csv_profiler.load(single, sep=";")["a"]) == ["x\r\ny"]
+
+
 def test_stray_quote_inside_unquoted_field_does_not_swallow_following_rows(tmp_path):
     # A " later in a field (12" screen) is plain text, as in csv. Counting it as an opening quote would merge every row after it.
     p = write(tmp_path, 'item||size\nmonitor||12" screen\nlamp||3\ndesk||4\n')
@@ -58,6 +68,13 @@ def test_text_after_closing_quote_is_read_as_csv_reads_it(tmp_path):
     p = write(tmp_path, 'k||v\n1||"a"b\n2||""x\n')
     df = csv_profiler.load(p, sep="||")
     assert list(df["v"]) == ["ab", "x"]
+
+
+def test_unclosed_quote_with_multichar_separator_is_an_error_not_one_merged_cell(tmp_path):
+    # The same file with "," raises; with "||" the rest of the file must not silently become one cell.
+    p = write(tmp_path, 'a||b\n1||"x\n2||3\n4||5\n')
+    with pytest.raises(pd.errors.ParserError, match="EOF inside string"):
+        csv_profiler.load(p, sep="||")
 
 
 def test_byte_order_mark_does_not_hide_a_quoted_first_name(tmp_path):

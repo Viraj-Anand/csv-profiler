@@ -31,19 +31,22 @@ def _records(f: Iterable[str], sep: str) -> Iterable[list[str]]:
     belongs to the field, so a record may span several lines, as csv reads it. Fields keep their quotes."""
     pending = None  # the text of a record still inside an open quote
     first = True
+    newline = "\n"  # the line break that ended the previous line; kept inside a quoted field, as the file has it (CRLF stays CRLF)
     for line in f:
         text = line.rstrip("\r\n")
+        ending = line[len(text):]
         if first:  # a byte-order mark would hide a leading quote from _scan, so the first field would not be read as quoted
             text = text.lstrip("\ufeff")
             first = False
-        pending = text if pending is None else pending + "\n" + text
+        pending = text if pending is None else pending + newline + text
+        newline = ending
         fields, open_quote = _scan(pending, sep)
         if open_quote:  # the quoted field is not closed yet: the record goes on to the next line
             continue
         yield fields
         pending = None
-    if pending is not None:  # a quote never closed: the rest of the file is that one record
-        yield _scan(pending, sep)[0]
+    if pending is not None:  # a quote never closed: raise as pandas does for a single-character separator, so main() reports it
+        raise pd.errors.ParserError("EOF inside string: a quoted field is never closed")
 
 
 def _header_cells(path: Source, sep: str, encoding: str) -> list[str]:
